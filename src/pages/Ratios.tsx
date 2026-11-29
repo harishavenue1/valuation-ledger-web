@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useData, useScreeners } from "../App";
 import RunButton from "../components/RunButton";
 import { MethodologyNote, ScreenerLoading } from "../components/ScreenerTable";
+import { ratioView, silverView, valuationView, type View } from "./ratioViews";
 
 // 2026-11-29 — "create a ratios page and include all mentioned here" (StrategicAlpha Weekly Community Connect, 28 Nov 2026, youtube irvL9YJACyE),
 // then "make ratios page as charts not a table". Data: api/_ratios.py (NSE daily index file + Yahoo gold / silver / rupee).
@@ -149,6 +150,28 @@ function rangeStart(r: string) {
   return d.getTime();
 }
 
+const TONE: Record<View["tone"], string> = {
+  up: "text-emerald-600 border-emerald-600",
+  down: "text-red-600 border-red-600",
+  warn: "text-amber-600 border-amber-600",
+  flat: "text-slate-600 border-slate-400",
+};
+
+const Card = ({ view, note, children }: { view: View; note?: string; children: React.ReactNode }) => (
+  <div className="rounded-lg border border-slate-200 bg-white grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_330px]">
+    <div className="p-3 min-w-0">{children}</div>
+    <aside className="p-3 border-t lg:border-t-0 lg:border-l border-slate-200" aria-label="View">
+      <div className="text-[10px] uppercase tracking-wide text-slate-400 mb-1">View from the trend</div>
+      <div className={`inline-block rounded border px-2 py-0.5 text-sm font-semibold ${TONE[view.tone]}`}>{view.label}</div>
+      <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-slate-700 list-disc pl-4">
+        {view.points.map((p) => <li key={p}>{p}</li>)}
+      </ul>
+      {view.watch && <p className="mt-2 text-xs leading-relaxed text-slate-700"><b>Watch: </b>{view.watch}</p>}
+      {note && <p className="mt-2 pt-2 border-t border-slate-200 text-[11px] text-slate-500">{note}</p>}
+    </aside>
+  </div>
+);
+
 function RatioCard({ r, from }: { r: any; from: number }) {
   const main: Line = { label: "Ratio", color: BLUE, points: (r.series as Pt[]).map((p) => ({ t: ts(p[0]), v: p[1] })) };
   const ma: Line = { label: `${r.ma_months}-month average`, color: ORANGE, width: 1.5, points: (r.series as Pt[]).map((p) => ({ t: ts(p[0]), v: p[2] as number })) };
@@ -158,7 +181,7 @@ function RatioCard({ r, from }: { r: any; from: number }) {
   const levels: Level[] = (r.zones ?? []).map((z: any) => ({ y: z.y, label: z.label, color: VIOLET }));
   const m = r.macd_m;
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-3">
+    <Card view={ratioView(r)} note={r.note}>
       <div className="flex flex-wrap items-baseline gap-x-2">
         <a href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(r.tv)}`} target="_blank" rel="noreferrer" className="font-semibold text-sm text-indigo-700 hover:underline" title={`Open ${r.tv} on TradingView`}>{r.name} ↗</a>
         <span className="ml-auto text-lg font-semibold tabular-nums text-slate-800">{fmtV(r.now)}</span>
@@ -173,8 +196,7 @@ function RatioCard({ r, from }: { r: any; from: number }) {
       </div>
       <Chart label={`${r.name}, monthly since ${r.from.slice(0, 4)}, now ${fmtV(r.now)}`} lines={[main, ma, ...ch]} levels={levels} from={from} />
       <Legend items={[{ label: "Ratio", color: BLUE }, { label: ma.label, color: ORANGE }, ...(r.channel ? [{ label: "Channel since COVID", color: GUIDE, dash: true }] : []), ...(levels.length ? [{ label: `Zones: ${levels.map((l) => `${Number(fmtV(l.y))}${/[a-z]/i.test(l.label) ? ` (${l.label})` : ""}`).join(" and ")}`, color: VIOLET, dash: true }] : [])]} />
-      <p className="text-[11px] text-slate-500 mt-1">{r.note}</p>
-    </div>
+    </Card>
   );
 }
 
@@ -182,7 +204,7 @@ function SilverCard({ s, from }: { s: any; from: number }) {
   const line: Line = { label: "Silver $/oz", color: BLUE, points: s.series.map((p: Pt) => ({ t: ts(p[0]), v: p[1] })) };
   const above = s.now >= s.level;
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-3">
+    <Card view={silverView(s)} note="The video reads a 45-year cup-and-handle being retested: a quarterly close back above the $48 to $50 zone keeps the long uptrend; a close below it could mean a long sideways spell.">
       <div className="flex flex-wrap items-baseline gap-x-2">
         <a href="https://www.tradingview.com/chart/?symbol=TVC%3ASILVER" target="_blank" rel="noreferrer" className="font-semibold text-sm text-indigo-700 hover:underline">Silver price: the quarterly level ↗</a>
         <span className="ml-auto text-lg font-semibold tabular-nums text-slate-800">${s.now}</span>
@@ -195,8 +217,7 @@ function SilverCard({ s, from }: { s: any; from: number }) {
       </div>
       <Chart label={`Silver price in US dollars, now ${s.now}`} lines={[line]} levels={[{ y: 50, label: "$50", color: VIOLET }, { y: 48, label: "$48", color: GUIDE }]} from={from} />
       <Legend items={[{ label: "Silver (COMEX), month-end", color: BLUE }, { label: "$50", color: VIOLET, dash: true }, { label: "$48", color: GUIDE, dash: true }]} />
-      <p className="text-[11px] text-slate-500 mt-1">The video reads a 45-year cup-and-handle being retested: a quarterly close back above the $48 to $50 zone keeps the long uptrend; a close below it could mean a long sideways spell.</p>
-    </div>
+    </Card>
   );
 }
 
@@ -210,7 +231,7 @@ function ValuationCard({ v, metric, from }: { v: any; metric: "pe" | "pb"; from:
   const gap = (m: number) => Math.round((d.now / m - 1) * 100);
   const g = (k: string, m: number) => <Stat k={k} v={`${gap(m) > 0 ? "+" : ""}${gap(m)}%`} tone={gap(m) <= 0 ? "up" : "down"} title={`Today ${d.now} against a median of ${m}; below zero = cheaper than the median`} />;
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-3">
+    <Card view={valuationView(v, metric)}>
       <div className="flex items-baseline gap-2">
         <span className="font-semibold text-sm text-slate-800">{v.index} {name}</span>
         <span className="ml-auto text-lg font-semibold tabular-nums text-slate-800">{d.now}</span>
@@ -223,7 +244,7 @@ function ValuationCard({ v, metric, from }: { v: any; metric: "pe" | "pb"; from:
       </div>
       <Chart capSpikes={metric === "pe"} label={`${v.index} ${name} since ${d.from}, now ${d.now}`} lines={[line]} levels={levels} marker={metric === "pe" ? { t: ts("2021-04-01"), label: "P/E method changed" } : undefined} from={from} height={200} />
       <Legend items={[{ label: name, color: BLUE }, { label: `Median since ${d.from}: ${d.med}`, color: ORANGE, dash: true }, ...(levels.length > 1 ? [{ label: `Median since Apr 2021: ${d.med_new}`, color: VIOLET, dash: true }] : [])]} />
-    </div>
+    </Card>
   );
 }
 
@@ -258,6 +279,10 @@ export default function Ratios() {
         <b> Monthly MACD</b> (12, 26, 9) compares the MACD line with its signal line; "near cross" means the gap is small. The video does not give the settings for its moving average or draw rules for its channel, so these are our choices:
         a 20-month average, and a straight channel fitted since March 2020 (two standard deviations either side). The equity ÷ gold zones are the lowest and highest fifth of the history shown.
         <br /><br />
+        <b>The view beside each chart</b> is written by fixed rules from the latest numbers and does not change with the range you pick.
+        For ratios: above a rising 20-month average is "leading"; a rising average with the ratio under it, or down 3% or more in 3 months, is a "pause"; above a falling average is "turning"; below an average that is not rising means the other side is leading. The average counts as flat if it moved under 1% in 6 months.
+        For valuations: within 5% of a median is "about usual".
+        <br /><br />
         <b>Valuation caution:</b> from April 2021 NSE calculates index P/E on consolidated earnings. A ten-year P/E median mixes the two methods, so each chart also shows the median since the change. Nifty Microcap 250 history starts in 2021.
         <br /><br />
         The video also covers September-quarter sales and profit by index and a money-flow heatmap; those are not on this page. These are gauges, not signals or advice.
@@ -274,7 +299,7 @@ export default function Ratios() {
             <section key={sec.title} className="mb-6">
               <h2 className="text-sm font-semibold text-slate-700">{sec.title}</h2>
               <p className="text-xs text-slate-500 mb-2">{sec.blurb}</p>
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3">
                 {sec.ids.map((id) => (byId.get(id) ? <RatioCard key={id} r={byId.get(id)} from={from} /> : null))}
                 {sec.title === "Asset allocation" && entry.silver && <SilverCard s={entry.silver} from={from} />}
               </div>
@@ -287,7 +312,7 @@ export default function Ratios() {
               <button className={chip(metric === "pb")} onClick={() => setMetric("pb")}>P/B</button>
             </div>
             <p className="text-xs text-slate-500 mb-2">The video: Nifty 50, Smallcap 250 and Microcap 250 look cheap against their medians; midcaps look relatively expensive, mainly on P/B; banks are at COVID-time P/B. Check each claim on the charts.</p>
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3">
               {(entry.valuation ?? []).map((v: any) => <ValuationCard key={v.index + metric} v={v} metric={metric} from={from} />)}
             </div>
           </section>
