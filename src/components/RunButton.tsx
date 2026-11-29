@@ -44,7 +44,7 @@ const CLOUD_SCREENERS = new Set([
   "volumeRockers",
   "fourPctScan",
   "chartistRs",
-  "ratioBoard",
+  "ratioBoard", "highYield",
   "bhavDaily", // the Technical page: fetch the new NSE daily file(s), then rebuild the table
   "foFlow",
   "nse750TechDaily",

@@ -3335,6 +3335,17 @@ def _run_ratio_board(symbols, name_map, sector_map):
     return {"label": "Ratios", "push_rows": blocks, "scanned": len(blocks), "skipped": 0, "as_of": (extra.get("history") or {}).get("last"), "extra": extra}, None
 
 
+def _run_high_yield(symbols, name_map, sector_map):
+    """Fundoo -> Dividend yield > 3%: TradingView shortlist, each company confirmed on Screener (api/_high_yield.py).
+    NOT scheduled and not in any chain ("dont create jobs we will do update manualy on weekends"): only the page's Run now button calls it."""
+    from _high_yield import build
+
+    rows, extra = build()
+    if not rows:
+        return None, f"no company confirmed yet ({extra['read_now']} read, {extra['waiting']} waiting)"
+    return {"label": "Dividend yield > 3%", "push_rows": rows, "scanned": extra["shortlisted"], "skipped": extra["waiting"], "extra": extra}, None
+
+
 def _run_bhav_technicals(symbols, name_map, sector_map):
     from _bhav import publish
 
@@ -7193,6 +7204,7 @@ SCREENER_RUNNERS = {
     "ratesFx": _run_rates_fx,
     "bhavStore": _run_bhav_store,
     "ratioBoard": _run_ratio_board,
+    "highYield": _run_high_yield,
     "bhavTechnicals": _run_bhav_technicals,
     "weeklyPatterns": _run_weekly_patterns,
     "businessRadar": _run_business_radar,

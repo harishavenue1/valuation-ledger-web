@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { useData } from "../App";
+import { Link, useSearchParams } from "react-router-dom";
+import { useData, useScreeners } from "../App";
+import RunButton from "../components/RunButton";
 import { api } from "../lib/api";
 import { MethodologyNote } from "../components/ScreenerTable";
 import { useWatchlist } from "../lib/useWatchlist";
@@ -45,7 +46,7 @@ interface Row {
 }
 type SortKey = "name" | "pe" | "yld" | "g" | "nef" | "need" | "vsBuy" | "roe" | "roce" | "payout";
 
-function GrowthInput({ row, onSave }: { row: Row; onSave: (v: number | null) => void }) {
+function GrowthInput({ row, onSave }: { row: Pick<Row, "symbol" | "mine" | "past">; onSave: (v: number | null) => void }) {
   const [v, setV] = useState(row.mine == null ? "" : String(row.mine));
   useEffect(() => setV(row.mine == null ? "" : String(row.mine)), [row.mine]);
   const commit = () => {
@@ -83,6 +84,134 @@ function Calculator() {
   );
 }
 
+// 2026-11-29 — "under fundoo, add companies with Dividend Yields above 3% as a new tab". Data: api/_high_yield.py, updated only by Run now.
+interface YieldRow {
+  symbol: string; name: string; sector: string | null; price: number; yld: number; pe: number | null; mcap_cr: number | null;
+  roe: number | null; roce: number | null; payout: number | null; years_paid: number | null; profit_cagr5: number | null; checked: string;
+}
+type YieldKey = "name" | "mcap" | "yld" | "payout" | "years" | "pe" | "roe" | "roce" | "g" | "nef" | "need";
+
+function HighYield({ mine, save, held }: { mine: Record<string, { g: number; at: string }>; save: (symbol: string, v: number | null) => void; held: Set<string> }) {
+  const { bundle } = useData();
+  const { ready } = useScreeners(["highYield"]);
+  const entry: any = bundle.momentum_screeners.highYield;
+  const [heldOnly, setHeldOnly] = useState(false);
+  const [passOnly, setPassOnly] = useState(false);
+  const [covered, setCovered] = useState(false);
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState<{ k: YieldKey; dir: 1 | -1 }>({ k: "yld", dir: -1 });
+  const [orderVer, setOrderVer] = useState(0);
+
+  const rows = ((entry?.rows ?? []) as YieldRow[]).map((r) => {
+    const st = bundle.stocks[r.symbol];
+    // companies the app tracks use the same past EPS growth as the other tab; the rest use 5-year net profit growth
+    const eps = st ? pastEpsCagr(st) : null;
+    const past = eps ?? (r.profit_cagr5 != null ? { g: r.profit_cagr5, years: 5, from: "" } : null);
+    const own = mine[r.symbol]?.g ?? null;
+    const g = own ?? past?.g ?? null;
+    return {
+      ...r, tracked: !!st, held: held.has(r.symbol), past, pastIs: eps ? "past EPS" : "past profit", mine: own, g,
+      nef: r.pe != null && g != null ? nef(r.pe, r.yld, g) : null,
+      need: r.pe != null ? needGrowth(r.pe, r.yld) : null,
+    };
+  });
+  const value: Record<YieldKey, (r: (typeof rows)[number]) => number | string | null> = {
+    name: (r) => r.name.toLowerCase(), mcap: (r) => r.mcap_cr, yld: (r) => r.yld, payout: (r) => r.payout, years: (r) => r.years_paid,
+    pe: (r) => r.pe, roe: (r) => r.roe, roce: (r) => r.roce, g: (r) => r.g, nef: (r) => r.nef, need: (r) => r.need,
+  };
+  // the order is frozen until a header changes, so a row does not jump away while its estimate is being typed
+  const order = useMemo(() => [...rows].sort((a, b) => {
+    const x = value[sort.k](a), y = value[sort.k](b);
+    if (x == null && y == null) return 0;
+    if (x == null) return 1;
+    if (y == null) return -1;
+    return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
+  }).map((r) => r.symbol),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [sort, orderVer, entry]);
+
+  if (!ready) return <div className="text-sm text-slate-400 py-10 text-center">Loading…</div>;
+  const bySym = new Map(rows.map((r) => [r.symbol, r]));
+  const t = q.trim().toLowerCase();
+  const shown = order.map((s) => bySym.get(s)).filter((r): r is (typeof rows)[number] => !!r)
+    .filter((r) => (!heldOnly || r.held) && (!passOnly || (r.nef != null && r.nef >= BAR)) && (!covered || (r.payout != null && r.payout <= 100)) && (!t || r.symbol.toLowerCase().includes(t) || r.name.toLowerCase().includes(t)));
+  const chip = (on: boolean) => `px-2 py-0.5 rounded-full border text-xs ${on ? "bg-indigo-600 text-white border-indigo-600" : "border-slate-300 text-slate-600 hover:border-slate-400"}`;
+  const Th = ({ k, label, title }: { k?: YieldKey; label: string; title?: string }) => (
+    <th className="px-2 py-2 text-center font-semibold leading-tight" title={title}>
+      {k ? <button onClick={() => { setSort((s) => (s.k === k ? { k, dir: (-s.dir) as 1 | -1 } : { k, dir: k === "pe" || k === "need" || k === "name" ? 1 : -1 })); setOrderVer((v) => v + 1); }} className="hover:text-slate-800">
+        {label}{sort.k === k ? (sort.dir === 1 ? " ▲" : " ▼") : ""}</button> : label}
+    </th>
+  );
+  const day = (d?: string) => (d ? new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : null);
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center gap-2 mb-1 text-xs text-slate-500">
+        <span>{entry?.as_of ? <>Last updated <b className="text-slate-700">{day(entry.as_of)}</b>; prices are from that day.</> : "Not updated yet."}</span>
+        <RunButton screener="highYield" />
+        <span>Updates only when you press it (about 3 to 4 minutes).</span>
+        {entry?.waiting > 0 && <span className="text-amber-600">{entry.waiting} companies still to be checked: press Run now again.</span>}
+      </div>
+      <p className="text-xs text-slate-500 mb-2">
+        NSE companies worth ₹{entry?.min_mcap_cr ?? 500} Cr or more whose <b>Screener</b> dividend yield is above 3%. REITs and InvITs are left out.
+        TradingView's list is only the starting point{entry?.shortlisted ? ` (${entry.shortlisted} candidates, ${entry.below} dropped because Screener shows 3% or less)` : ""}.
+        A high yield can come from a one-off special dividend or a fallen price. <b>Payout</b> above 100% means it paid out more than it earned.
+        <b> Years paid</b> and <b>payout</b> are from TradingView. Growth is your estimate; until you enter one it shows past growth (EPS where the app tracks the company, otherwise 5-year net profit).
+      </p>
+      <div className="flex flex-wrap items-center gap-2 mb-2 text-xs">
+        <button className={chip(heldOnly)} onClick={() => setHeldOnly((v) => !v)}>I own</button>
+        <button className={chip(passOnly)} onClick={() => setPassOnly((v) => !v)}>Ratio ≥ {BAR}</button>
+        <button className={chip(covered)} onClick={() => setCovered((v) => !v)} title="Hides payouts above 100% and companies whose payout is not reported">Payout ≤ 100%</button>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or symbol" className="border border-slate-300 rounded px-2 py-0.5 bg-white w-48" />
+        <span className="text-slate-500 ml-1">{shown.length} of {rows.length} shown</span>
+      </div>
+      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        <table className="w-full text-[13px] min-w-[76rem]">
+          <thead className="text-xs text-slate-500 bg-slate-50">
+            <tr>
+              <Th k="name" label="Company" /><Th k="mcap" label="Mkt cap ₹ Cr" /><Th label="Price" /><Th k="yld" label="Div yield" />
+              <Th k="payout" label="Payout" title="Dividend as a share of earnings, last full year" /><Th k="years" label="Years paid" title="Years in a row with a dividend" />
+              <Th k="pe" label="P/E" /><Th k="roe" label="ROE" /><Th k="roce" label="ROCE" />
+              <Th k="g" label="Growth % / yr" title="Your estimate; empty = past growth" /><Th k="nef" label="Fundoo ratio" /><Th k="need" label="Growth needed" title={`Growth required for ${BAR} at today's P/E and yield`} />
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((r) => (
+              <tr key={r.symbol} className="border-t border-slate-100 hover:bg-slate-50 h-9">
+                <td className="px-2 text-left whitespace-nowrap max-w-[18rem] truncate" title={`${r.name}${r.sector ? ` · ${r.sector}` : ""}`}>
+                  {r.tracked ? <Link to={`/company/${encodeURIComponent(r.symbol)}`} className="font-medium text-indigo-700 hover:underline">{r.name}</Link>
+                    : <a href={`https://www.screener.in/company/${encodeURIComponent(r.symbol)}/`} target="_blank" rel="noreferrer" className="font-medium text-indigo-700 hover:underline">{r.name} ↗</a>}
+                  {r.held && <span className="ml-1 text-[10px] text-emerald-600">own</span>}
+                </td>
+                <td className="px-2 text-center tabular-nums">{num(r.mcap_cr, 0)}</td>
+                <td className="px-2 text-center tabular-nums whitespace-nowrap"><a href={`https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(r.symbol.replace(/[&-]/g, "_"))}`} target="_blank" rel="noreferrer" className="hover:underline">₹{num(r.price, 0)} ↗</a></td>
+                <td className="px-2 text-center tabular-nums font-semibold">{num(r.yld, 2)}%</td>
+                <td className="px-2 text-center tabular-nums">{r.payout == null ? <span className="text-slate-400" title="Not reported">—</span> : <span className={r.payout > 100 ? "text-amber-600 font-semibold" : ""}>{num(r.payout, 0)}%</span>}</td>
+                <td className="px-2 text-center tabular-nums">{r.years_paid ?? "—"}</td>
+                <td className="px-2 text-center tabular-nums">{r.pe == null ? <span className="text-slate-400" title="No positive trailing earnings">n/a</span> : `${num(r.pe)}x`}</td>
+                <td className="px-2 text-center tabular-nums">{r.roe == null ? "—" : `${num(r.roe, 0)}%`}</td>
+                <td className="px-2 text-center tabular-nums">{r.roce == null ? "—" : `${num(r.roce, 0)}%`}</td>
+                <td className="px-2 text-center whitespace-nowrap">
+                  <GrowthInput row={r} onSave={(v) => save(r.symbol, v)} />
+                  {r.g != null && r.g > GROWTH_CAP && <span className="ml-1 text-[10px] text-amber-600" title={`Counted as ${GROWTH_CAP}%`}>cap</span>}
+                </td>
+                <td className="px-2 text-center tabular-nums whitespace-nowrap" title={r.mine != null ? "Using your growth estimate" : r.past ? `Using ${r.pastIs} growth of ${num(r.past.g)}% a year, not your estimate` : undefined}>
+                  {r.nef == null ? <span className="text-slate-400">n/a</span>
+                    : <span className={`${r.nef >= BAR ? "text-emerald-600" : "text-red-600"} ${r.mine != null ? "font-bold" : "opacity-70"}`}>{num(r.nef, 2)}{r.mine == null && <span className="text-[10px] text-slate-500"> {r.pastIs}</span>}</span>}
+                </td>
+                <td className="px-2 text-center tabular-nums">{r.need == null ? "—" : <span className={r.need > GROWTH_CAP ? "text-red-600" : ""}>{num(Math.max(r.need, 0))}%{r.need > GROWTH_CAP ? " ✕" : ""}</span>}</td>
+              </tr>
+            ))}
+            {!shown.length && <tr><td colSpan={12} className="px-3 py-6 text-center text-slate-500 text-sm">{rows.length ? "Nothing matches these filters." : "No data yet. Press Run now."}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+const FUNDOO_TABS: [string, string][] = [["ratio", "Fundoo ratio"], ["yield", "Dividend yield > 3%"]];
+
 export default function Fundoo() {
   const { bundle } = useData();
   const watchlist = useWatchlist();
@@ -95,6 +224,8 @@ export default function Fundoo() {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 }>({ k: "nef", dir: -1 });
   const [orderVer, setOrderVer] = useState(0); // rows are re-ordered on a header click, not while you type an estimate
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "yield" ? "yield" : "ratio";
 
   useEffect(() => {
     api.getFundoo().then((d) => { setMine(d.growth ?? {}); setLoaded(true); setOrderVer((v) => v + 1); }).catch((e) => { setErr(String(e?.message ?? e)); setLoaded(true); });
@@ -177,6 +308,19 @@ export default function Fundoo() {
         P/E is the trailing reported figure (not owner earnings; one-off profits distort it). Dividend yield is from Screener at the last company refresh, re-priced to today. Not a recommendation.
       </MethodologyNote>
       <Calculator />
+      <div role="tablist" aria-label="Fundoo lists" className="flex gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-slate-200 mb-3">
+        {FUNDOO_TABS.map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setParams({ tab: k }, { replace: true })}
+            className={`px-3 py-1.5 text-sm -mb-px border-b-2 ${tab === k ? "border-indigo-600 text-indigo-600 font-semibold" : "border-transparent text-slate-500 hover:text-slate-700"}`}>
+            {l}
+          </button>
+        ))}
+      </div>
+      {tab === "yield" ? (<>
+        {err && <div className="text-xs text-red-600 mb-2">{err}</div>}
+        {!loaded ? <div className="text-sm text-slate-400 py-10 text-center">Loading your estimates…</div>
+          : <HighYield mine={mine} save={save} held={watchlist.held?.size ? watchlist.held : new Set(Object.entries(bundle.stocks).filter(([, s]) => s.owned).map(([k]) => k))} />}
+      </>) : (<>
       <div className="flex flex-wrap items-center gap-2 mb-2 text-xs">
         <button className={chip(scope === "held")} onClick={() => setScope("held")}>My holdings</button>
         <button className={chip(scope === "all")} onClick={() => setScope("all")}>All tracked</button>
@@ -229,6 +373,7 @@ export default function Fundoo() {
           </table>
         </div>
       )}
+      </>)}
     </div>
   );
 }
