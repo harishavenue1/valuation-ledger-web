@@ -399,7 +399,7 @@ def fetch_page(base_url, headers):
 
 def parse_top_ratios(soup):
     out = {"current_price": None, "pe_ratio": None, "market_cap_cr": None, "week52_high": None,
-           "roce_pct": None, "roe_pct": None, "face_value": None}
+           "roce_pct": None, "roe_pct": None, "face_value": None, "dividend_yield_pct": None}
     top_ratios = soup.find("ul", id="top-ratios")
     if not top_ratios:
         return out
@@ -431,6 +431,8 @@ def parse_top_ratios(soup):
         # Capital / Face Value.
         elif "Face Value" in label and nums:
             out["face_value"] = nums[0]
+        elif "Dividend Yield" in label and nums:
+            out["dividend_yield_pct"] = nums[0]
     return out
 
 
@@ -940,6 +942,10 @@ def fetch_one(ticker, session_id=None):
         "roce_pct": top["roce_pct"],
         "roe_pct": top["roe_pct"],
         "face_value": top["face_value"],
+        # Fundoo page: yield with the price it was quoted at (today's yield = dividend per share / today's price), and the latest annual payout ratio
+        "dividend_yield_pct": top["dividend_yield_pct"],
+        "dividend_yield_price": top["current_price"],
+        "dividend_payout_pct": next((v for v in reversed(find_row(pl_rows, "dividend payout") or []) if v is not None), None),
         "cash_conversion_pct": cash_conversion_pct,
         "working_capital_days": working_capital_days,
         # Full multi-year annual rows (added 2026-08-30 for the Guide
@@ -1029,6 +1035,13 @@ def fetch_price_only(ticker, session_id=None):
         return None, f"HTTP fetch failed for {base_url} (session cookie may be expired — check Settings)"
     soup = BeautifulSoup(html, "html.parser")
     top = parse_top_ratios(soup)
+    if consolidated and top["current_price"] is None:
+        # a company with no consolidated accounts still gets an (empty) /consolidated/ page with HTTP 200: use the standalone one, or the price refresh would blank the record
+        r = requests.get(f"https://www.screener.in{base_url}/", headers=headers, timeout=15)
+        if r.status_code == 200:
+            top = parse_top_ratios(BeautifulSoup(r.text, "html.parser"))
+    if top["current_price"] is None:
+        return None, f"no price on the Screener page for {base_url}"
 
     canonical_ticker = base_url.rstrip("/").split("/")[-1]
     return {
@@ -1038,5 +1051,7 @@ def fetch_price_only(ticker, session_id=None):
         "pe_ratio": top["pe_ratio"],
         "market_cap_cr": top["market_cap_cr"],
         "week52_high": top["week52_high"],
+        # Fundoo page: keep the yield together with the price it was quoted at, so today's yield = dividend per share / today's price (no drift)
+        **({"dividend_yield_pct": top["dividend_yield_pct"], "dividend_yield_price": top["current_price"]} if top["dividend_yield_pct"] is not None and top["current_price"] else {}),
         "fetched_at": time.strftime("%Y-%m-%d %H:%M:%S"),
     }, None

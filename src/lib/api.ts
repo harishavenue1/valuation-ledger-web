@@ -345,6 +345,10 @@ export const api = {
   // existing Yahoo-based NSE-750 universe" — All Technicals falls back on it.
   // one shared in-flight/recent request: main.tsx starts it before the app has even
   // finished loading its bundle, and the All Technicals page then reuses it
+  // Fundoo page: saved earnings-growth estimates (null removes one)
+  getFundoo: (): Promise<{ growth: Record<string, { g: number; at: string }> }> => req("/api/watchlist?fundoo=1"),
+  saveFundoo: (growth: Record<string, number | null>): Promise<{ growth: Record<string, { g: number; at: string }> }> =>
+    req("/api/watchlist", { method: "POST", body: JSON.stringify({ action: "fundoo", growth }) }),
   getBhavTechnicals: (): Promise<{ ok: boolean; as_of?: string; reason?: string; rows: any[] }> => {
     const now = Date.now();
     if (!bhavCache || now - bhavCache.at > 60_000) {

@@ -213,6 +213,9 @@ class handler(BaseHTTPRequestHandler):
                     }
                 send_json(self, 200, doc)
                 return
+            if parse_qs(urlparse(self.path).query).get("fundoo"):  # the Fundoo page's saved growth estimates
+                send_json(self, 200, get_meta(conn, "fundoo", {"growth": {}}))
+                return
             send_json(self, 200, get_meta(conn, "watchlist", {"tickers": []}))
         finally:
             conn.close()
@@ -223,6 +226,25 @@ class handler(BaseHTTPRequestHandler):
         body = read_json_body(self)
         action = body.get("action")
         tickers = body.get("tickers")
+        if action == "fundoo":  # {"action": "fundoo", "growth": {SYM: percent | null}}: merged, null removes
+            g = body.get("growth")
+            if not isinstance(g, dict) or len(g) > 500 or not all(isinstance(k, str) and 0 < len(k) <= 30 and (v is None or (isinstance(v, (int, float)) and -100 <= v <= 500)) for k, v in g.items()):
+                send_json(self, 400, {"error": "growth must be {SYMBOL: percent or null}"})
+                return
+            conn = get_conn()
+            try:
+                from datetime import date as _d
+                doc = get_meta(conn, "fundoo", {"growth": {}})
+                for k, v in g.items():
+                    if v is None:
+                        doc["growth"].pop(k, None)
+                    else:
+                        doc["growth"][k] = {"g": float(v), "at": _d.today().isoformat()}
+                set_meta(conn, "fundoo", doc)
+                send_json(self, 200, doc)
+            finally:
+                conn.close()
+            return
         if action not in ("add", "remove", "group", "themes", "journal", "journal_sync", "journal_ack") or not isinstance(tickers, list) or not all(isinstance(t, str) for t in tickers):
             send_json(self, 400, {"error": "action must be add, remove, group, themes, journal, journal_sync or journal_ack, tickers must be a list of strings"})
             return

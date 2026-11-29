@@ -7,6 +7,7 @@ import Summary from "./pages/Summary";
 const Detail = lazy(() => import("./pages/Detail"));
 const ChartistScanner = lazy(() => import("./pages/ChartistScanner"));
 const ConcallSummary = lazy(() => import("./pages/ConcallSummary"));
+const Fundoo = lazy(() => import("./pages/Fundoo"));
 const GuidanceValuation = lazy(() => import("./pages/GuidanceValuation"));
 const PortfolioAllocation = lazy(() => import("./pages/PortfolioAllocation"));
 import { JournalNavBadge } from "./lib/journal";
@@ -193,6 +194,9 @@ export default function App() {
               <NavLink to="/guidance-valuation" className={({ isActive }) => navClass(isActive)}>
                 🎯 Guidance Value
               </NavLink>
+              <NavLink to="/fundoo" className={({ isActive }) => navClass(isActive)}>
+                🎓 Fundoo
+              </NavLink>
               <NavLink to="/watchlist" className={({ isActive }) => navClass(isActive)}>
                 ⭐ Watchlist
               </NavLink>
@@ -228,6 +232,7 @@ export default function App() {
             <Route path="/momentum-screeners" element={<Navigate to="/chartist-rs-scanner" replace />} />
             <Route path="/chartist-rs-scanner" element={<ChartistScanner />} />
             <Route path="/concall-summary" element={<ConcallSummary />} />
+            <Route path="/fundoo" element={<Fundoo />} />
             <Route path="/guidance-valuation" element={<GuidanceValuation />} />
             <Route path="/technical-summary" element={<Navigate to="/chartist-rs-scanner" replace />} />
             <Route path="/all-technicals" element={<Navigate to="/chartist-rs-scanner" replace />} />
