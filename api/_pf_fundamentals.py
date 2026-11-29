@@ -16,7 +16,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from _db import get_conn, get_meta, set_meta
-from _screener_fetch import find_row, parse_quarterly_section
+from _screener_fetch import find_row, parse_quarterly_section, parse_top_ratios
 
 CACHE_KEY = "pf_fund_cache"
 FRESH_DAYS = 2
@@ -42,6 +42,15 @@ def _expected_latest(today):
     return n - ((n - 2) % 3) - (0 if (n - 2) % 3 else 3)
 
 
+def read_top(html):
+    """P/E (Screener's "Stock P/E", on trailing twelve months earnings), ROE and ROCE from the list at the top of the page; None where it shows none."""
+    start = html.find('id="top-ratios"')
+    if start < 0:
+        return {"pe": None, "roe": None, "roce": None}
+    top = parse_top_ratios(BeautifulSoup("<ul " + html[start:html.find("</ul>", start)] + "</ul>", "html.parser"))
+    return {"pe": top["pe_ratio"], "roe": top["roe_pct"], "roce": top["roce_pct"]}
+
+
 def read_table(html):
     """{label: {sales, opm, np, eps, oi, pbt}} from the page's quarterly section; {} when it has none."""
     start = html.find('id="quarters"')
@@ -61,6 +70,7 @@ def read_table(html):
         if not m:
             continue
         q = {k: (v[i] if v and i < len(v) else None) for k, v in pick.items()}
+        q["s"] = "(S)" in raw  # Screener's mark for a standalone figure standing in on the consolidated page
         if q["sales"] is not None or q["eps"] is not None:
             out[f"{m.group(1)} {m.group(2)}"] = q
     return out
@@ -114,16 +124,16 @@ def fetch_company(symbol, base_url, session, expected):
         r = session.get(f"https://www.screener.in{path}/{suffix}", headers=UA, timeout=15)
         if r.status_code == 429:
             raise RateLimited()
-        return read_table(r.text) if r.status_code == 200 else {}
+        return (read_table(r.text), read_top(r.text)) if r.status_code == 200 else ({}, read_top(""))
 
-    table, basis = get("consolidated/"), "consolidated"
+    (table, top), basis = get("consolidated/"), "consolidated"
     best = _coverage(table, expected)
     if best != (expected, 8):
         time.sleep(0.8)
-        alone = get("")
+        alone, alone_top = get("")
         if _coverage(alone, expected) > best:
             # an identical standalone page means the company has no consolidated accounts at all
-            table, basis = alone, ("standalone" if table else "standalone only")
+            table, basis, top = alone, ("standalone" if table else "standalone only"), alone_top  # header ratios from the same page as the figures
     if not table:
         return None
     months = {k.split()[0] for k in table}
@@ -132,7 +142,25 @@ def fetch_company(symbol, base_url, session, expected):
     if lender:  # their "other income" is ordinary fee income, so it is no one-off warning
         for v in quarters.values():
             v["oi_share"] = None
-    return {"basis": basis, "half_yearly": months <= {"Mar", "Sep"}, "lender": lender, "latest": max(table, key=_qnum), "q": quarters}
+    # a company with no consolidated accounts gets a consolidated page filled with (S) quarters: say so, and note where only some are
+    shown = [table[k]["s"] for k in quarters]
+    mixed = False
+    if basis == "consolidated":
+        if all(shown):
+            basis = "standalone only"
+        else:
+            mixed = any(table[k]["s"] for k in sorted(table, key=_qnum)[-9:])  # the quarters shown and the year-ago ones they are compared with
+    # such a page also leaves some header ratios blank; the plain page has them. NOT done for a properly consolidated company: there a
+    # blank P/E means a consolidated loss, and a standalone figure would hide it.
+    from_alone = []
+    if any(v is None for v in top.values()) and (basis == "standalone only" or mixed):
+        time.sleep(0.8)
+        other = get("")[1]
+        for k, v in top.items():
+            if v is None and other[k] is not None:
+                top[k] = other[k]
+                from_alone.append(k)
+    return {"basis": basis, **top, "from_standalone": from_alone if basis == "consolidated" else [], "mixed": mixed, "half_yearly": months <= {"Mar", "Sep"}, "lender": lender, "latest": max(table, key=_qnum), "q": quarters}
 
 
 def build(budget_s=300, today=None):
