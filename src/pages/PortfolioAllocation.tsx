@@ -264,6 +264,7 @@ function RatesFxCard({ rows, asOf }: { rows: any[]; asOf?: string | null }) {
   const cell = (v: number | null | undefined, kind: string) => {
     if (v === null || v === undefined) return <span className="text-slate-300">—</span>;
     const upIsGood = kind === "index" || kind === "portfolio" || kind === "commodity"; // gold/silver rising is good: they are ~67% of the PF
+    if (kind === "ratio") return <span className="text-slate-700">{`${v > 0 ? "+" : ""}${v.toFixed(2)}%`}</span>; // neutral: up = gold beating the index, neither good nor bad by itself
     const up = upIsGood ? "text-emerald-600" : "text-red-600";
     const down = upIsGood ? "text-red-600" : "text-emerald-600";
     return <span className={v > 0 ? up : v < 0 ? down : "text-slate-500"}>{`${v > 0 ? "+" : ""}${v.toFixed(2)}%`}</span>;
@@ -322,8 +323,11 @@ function RatesFxCard({ rows, asOf }: { rows: any[]; asOf?: string | null }) {
                   ) : (
                     <span className="text-slate-800">{r.name}</span>
                   )}
+                  {r.kind === "ratio" && r.pctile != null && (
+                    <span className="ml-1.5 text-[10px] text-slate-500" title={`${r.pctile}% of days in the last ${r.pctile_years} years had a LOWER ratio. High = gold expensive versus the index; low = gold cheap versus it.`}>pctile {r.pctile}</span>
+                  )}
                 </td>
-                <td className="py-1.5 text-right tabular-nums">{r.level == null ? <span className="text-slate-300">—</span> : r.level.toLocaleString(undefined, { maximumFractionDigits: 2 })}</td>
+                <td className="py-1.5 text-right tabular-nums">{r.level == null ? <span className="text-slate-300">—</span> : r.level.toLocaleString(undefined, { maximumFractionDigits: r.kind === "ratio" ? (r.level < 0.1 ? 5 : 3) : 2 })}</td>
                 <td className="py-1.5 text-right tabular-nums">{cell(r.chg_1d, r.kind)}</td>
                 <td className="py-1.5 text-right tabular-nums">{cell(r.chg_1w, r.kind)}</td>
                 <td className="py-1.5 text-right tabular-nums">{cell(r.chg_1m, r.kind)}</td>
@@ -341,6 +345,12 @@ function RatesFxCard({ rows, asOf }: { rows: any[]; asOf?: string | null }) {
             ))}
           </tbody>
         </table>
+        </div>
+      )}
+      {rows.some((r) => r.kind === "ratio") && (
+        <div className="mt-2 text-[11px] text-slate-500">
+          <b>Gold / index</b> = rupee price of a gram of gold (×1.1) ÷ the index; the name opens the same ratio on TradingView. A rising ratio means gold is beating the index. <b>pctile</b> = where today sits in
+          its own history here (up to 5 years): high means gold is expensive against that index, low means cheap. A ratio need not return to its middle; this is a gauge, not a signal.
         </div>
       )}
     </div>
