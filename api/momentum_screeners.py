@@ -3346,6 +3346,16 @@ def _run_high_yield(symbols, name_map, sector_map):
     return {"label": "Dividend yield > 3%", "push_rows": rows, "scanned": extra["shortlisted"], "skipped": extra["waiting"], "extra": extra}, None
 
 
+def _run_pf_fundamentals(symbols, name_map, sector_map):
+    """Allocation -> Fundamentals tab: the last quarters of every company held (api/_pf_fundamentals.py). Manual only, in no schedule or chain."""
+    from _pf_fundamentals import build
+
+    rows, extra = build()
+    if not rows:
+        return None, f"no company read yet ({extra['read_now']} read, {extra['waiting']} waiting)"
+    return {"label": "Holdings fundamentals", "push_rows": rows, "scanned": extra["held"], "skipped": extra["waiting"], "extra": extra}, None
+
+
 def _run_bhav_technicals(symbols, name_map, sector_map):
     from _bhav import publish
 
@@ -7205,6 +7215,7 @@ SCREENER_RUNNERS = {
     "bhavStore": _run_bhav_store,
     "ratioBoard": _run_ratio_board,
     "highYield": _run_high_yield,
+    "pfFundamentals": _run_pf_fundamentals,
     "bhavTechnicals": _run_bhav_technicals,
     "weeklyPatterns": _run_weekly_patterns,
     "businessRadar": _run_business_radar,

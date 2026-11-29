@@ -2,7 +2,8 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { buildRsUniverse, percentileRank, rsRatingOf, rsScore as rsScoreOf, rsTone } from "../lib/rsRating";
 import { ZONES, proximityBucketFor } from "../lib/athZones";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import HoldingFundamentals from "./HoldingFundamentals";
 import { useData, useScreeners } from "../App";
 import RunButton from "../components/RunButton";
 import { Col, GenericTable, MethodologyNote, ScreenerLoading, Signed, fmtNum } from "../components/ScreenerTable";
@@ -489,7 +490,11 @@ function OpmDelta({ v, what, now }: { v: number | null | undefined; what: string
   return <span title={now != null ? `operating margin ${fmtNum(now, 1)}% now, ${fmtNum(now - v, 1)}% ${what}` : undefined}><Signed v={v} digits={1} /></span>;
 }
 
+const PF_TABS: [string, string][] = [["holdings", "Holdings"], ["fundamentals", "Fundamentals"]];
+
 export default function PortfolioAllocation() {
+  const [params, setParams] = useSearchParams();
+  const pfTab = params.get("tab") === "fundamentals" ? "fundamentals" : "holdings";
   const { bundle } = useData();
   const navigate = useNavigate();
   const watchlist = useWatchlist();
@@ -1002,6 +1007,16 @@ export default function PortfolioAllocation() {
         {entry?.as_of && <> Holdings as of {entry.as_of} (last PF update){(entry as any).prices_as_of ? `; prices and weights as of the ${(entry as any).prices_as_of} NSE close, assuming no trades since` : ""}.</>}
       </p>
 
+      <div role="tablist" aria-label="Allocation views" className="flex gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-slate-200 mb-3">
+        {PF_TABS.map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={pfTab === k} onClick={() => setParams({ tab: k }, { replace: true })}
+            className={`px-3 py-1.5 text-sm -mb-px border-b-2 ${pfTab === k ? "border-indigo-600 text-indigo-600 font-semibold" : "border-transparent text-slate-500 hover:text-slate-700"}`}>
+            {l}
+          </button>
+        ))}
+      </div>
+
+      {pfTab === "fundamentals" ? <HoldingFundamentals holdings={(rows as any[]).filter((r) => !r.is_fund)} /> : (<>
       <MethodologyNote>
         <b>% of Portfolio</b> = each holding's current value (quantity × last price) ÷ total portfolio value — the whole point of this page
         is the allocation weight, not the underlying rupee amounts. <b>P&amp;L %</b> = unrealized gain/loss vs. Kite's own average buy price.{" "}
@@ -1226,6 +1241,7 @@ export default function PortfolioAllocation() {
         watchlist={watchlist}
         emptyMessage="No fund/ETF holdings."
       />
+      </>)}
     </div>
   );
 }
