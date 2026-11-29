@@ -44,6 +44,7 @@ const CLOUD_SCREENERS = new Set([
   "volumeRockers",
   "fourPctScan",
   "chartistRs",
+  "bhavDaily", // the Technical page: fetch the new NSE daily file(s), then rebuild the table
   "foFlow",
   "nse750TechDaily",
   "gapHold",
@@ -189,7 +190,7 @@ function CloudRunButton({ screener }: { screener: string }) {
       // actually pulled, time-budget permitting), not "scanned" — fall
       // back through both so the detail string reads right either way.
       const scanned = result.scanned ?? result.fetched ?? result.universe;
-      setCloudRun(screener, { state: "done", detail: `${result.pushed} pushed of ${scanned} scanned (${result.elapsed_s}s)` });
+      setCloudRun(screener, { state: "done", detail: result.pushed === undefined ? `Done (${result.elapsed_s}s). Reload the page to see the new data.` : `${result.pushed} pushed of ${scanned} scanned (${result.elapsed_s}s)` });
       await reload();
     } catch (e) {
       setCloudRun(screener, { state: "error", detail: e instanceof ApiError ? e.message : "request failed" });

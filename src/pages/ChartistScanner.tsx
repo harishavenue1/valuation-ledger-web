@@ -150,8 +150,8 @@ export default function ChartistScanner() {
         <span className="text-slate-500 text-sm">Himanshu Sharma (@thechartist26) · the NSE 750: price, 1D / 1W / 1M / 3M, distance from the 52-week and all-time high, 3-month RS and setups</span>
       </div>
       <div className="flex items-center gap-2 mb-3">
-        {entry?.as_of && <span className="text-xs text-slate-400">as of {entry.as_of}</span>}
-        <RunButton screener="chartistRs" />
+        {(entry?.session || entry?.as_of) && <span className="text-xs text-slate-400" title="The trading day the prices are from (not the day the table was last rebuilt)">prices as of {entry.session ?? entry.rows?.[0]?.as_of ?? entry.as_of} (NSE close)</span>}
+        <RunButton screener="bhavDaily" />
       </div>
       <MethodologyNote>{METHOD}</MethodologyNote>
       {entry?.funnel && (
