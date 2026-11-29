@@ -999,7 +999,7 @@ export default function PortfolioAllocation() {
       </div>
       <p className="text-xs text-slate-500 mb-3">
         Refreshed on request only (Kite needs an interactive Claude session — see the button above).
-        {entry?.as_of && <> As of {entry.as_of}.</>}
+        {entry?.as_of && <> Holdings as of {entry.as_of} (last PF update){(entry as any).prices_as_of ? `; prices and weights as of the ${(entry as any).prices_as_of} NSE close, assuming no trades since` : ""}.</>}
       </p>
 
       <MethodologyNote>

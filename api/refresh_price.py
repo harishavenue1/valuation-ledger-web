@@ -40,6 +40,68 @@ from _http import read_json_body, require_auth, send_json
 from _screener_fetch import fetch_price_only
 
 
+# Allocation row field <- bhav_technicals field (same definitions the PF update uses: weekly-bar returns, OHLC4 EMAs)
+_PF_TECH = {"day_change_pct": "change_pct", "pct_1w": "w_pct_1w", "pct_1m": "w_pct_1m", "pct_3m": "w_pct_3m", "pct_6m": "w_pct_6m", "pct_1y": "yearly_pct",
+            "pct_20d_ema": "pct_20d_ema", "pct_50d_ema": "pct_50d_ema", "pct_200d_ema": "pct_200d_ema", "pct_33w_ema": "pct_33w_ema",
+            "pct_from_ath": "pct_from_ath", "pct_from_52w_high": "pct_from_52w_high"}
+
+
+def _reprice_allocation(conn):
+    """2026-11-29 ("why portfolio-allocation dont take latest values"): the Allocation page keeps its own copy, written at the last PF update. Bring each holding's price and technical columns up to the
+    latest published technicals (bhav_technicals, rebuilt by the evening job just before this refresh), recompute P&L % from the saved average price, and re-weight: new weight proportional to
+    old weight x (new price / old price), same total. That holds only while the QUANTITIES are unchanged - a buy or sell still needs a PF update (quantities are never stored).
+    A holding with no technicals, a >33% jump (possible split) or a PF update newer than the technicals is left as it is. Returns how many rows moved."""
+    import json as _json
+
+    with conn.cursor() as cur:
+        cur.execute("SELECT data->'portfolioAllocation' FROM meta WHERE key = 'momentum_screeners'")
+        got = cur.fetchone()
+    blob = got[0] if got else None
+    tech = {r.get("symbol"): r for r in ((get_meta(conn, "bhav_technicals", {}) or {}).get("rows") or [])}
+    rows = (blob or {}).get("rows") or []
+    if not rows or not tech:
+        return 0
+    total = sum(r.get("pct_of_portfolio") or 0 for r in rows)
+    factor, moved, latest = {}, 0, None
+    for i, r in enumerate(rows):
+        t = tech.get(r.get("symbol"))
+        factor[i] = 1.0
+        have = r.get("price_as_of") or r.get("as_of") or ""
+        if not t or not t.get("price") or not r.get("price") or str(t.get("as_of") or "") <= str(have):
+            continue
+        ratio = t["price"] / r["price"]
+        if not 0.75 <= ratio <= 1.33:
+            continue
+        factor[i] = ratio
+        r["price"], r["price_as_of"] = t["price"], t["as_of"]
+        for dst, src in _PF_TECH.items():
+            if t.get(src) is not None:
+                r[dst] = t[src]
+        if t.get("pct_33w_ema") is not None:
+            r["above_ema33w"] = t["pct_33w_ema"] > 0
+        if r.get("avg_price"):
+            r["pnl_pct"] = round((r["price"] / r["avg_price"] - 1) * 100, 2)
+        if r.get("market_cap_cr"):
+            r["market_cap_cr"] = round(r["market_cap_cr"] * ratio)
+        moved += 1
+        latest = max(latest or "", t["as_of"])
+    if not moved:
+        return 0
+    raw = [(r.get("pct_of_portfolio") or 0) * factor[i] for i, r in enumerate(rows)]
+    scale = total / sum(raw) if sum(raw) else 1.0
+    for r, w in zip(rows, raw):
+        r["pct_of_portfolio"] = round(w * scale, 2)
+    rows.sort(key=lambda r: -(r.get("pct_of_portfolio") or 0))
+    for i, r in enumerate(rows, 1):
+        r["rank"] = i
+    blob["prices_as_of"] = latest
+    with conn.cursor() as cur:
+        cur.execute("UPDATE meta SET data = jsonb_set(data, '{portfolioAllocation}', %s::jsonb) WHERE key = 'momentum_screeners'", (_json.dumps(blob),))
+    conn.commit()
+    _db_bump()
+    return moved
+
+
 def _refresh_from_store(conn, stocks, tickers):
     """2026-11-22 ("switch price refresh to NSE file"): update every ledger stock's price from the daily NSE file already stored by bhavStore, instead of visiting each company's Screener page
     (264 s on Render for 51 of 190 stocks). current_price = the latest stored close; market cap and P/E move in proportion (shares and trailing EPS do not change between results);
@@ -114,7 +176,12 @@ def _refresh_from_store(conn, stocks, tickers):
                     cur.execute("UPDATE meta SET data = jsonb_set(data, %s, %s::jsonb) WHERE key = 'momentum_screeners'", ("{" + key + "}", _json.dumps(blob)))
         conn.commit()
         _db_bump()
-    return {"at": time.strftime("%Y-%m-%d %H:%M:%S"), "source": "nse_store", "as_of": as_of, "total": len(tickers), "ok": ok, "failed": [], "skipped": [], "check": check, "not_in_store": missing, "guidance_rows_updated": g_ok}
+    try:
+        pf_moved = _reprice_allocation(conn)
+    except Exception as e:  # the ledger prices above are already saved
+        conn.rollback()
+        pf_moved = f"failed: {str(e)[:120]}"
+    return {"allocation_rows_updated": pf_moved, "at": time.strftime("%Y-%m-%d %H:%M:%S"), "source": "nse_store", "as_of": as_of, "total": len(tickers), "ok": ok, "failed": [], "skipped": [], "check": check, "not_in_store": missing, "guidance_rows_updated": g_ok}
 
 CRON_DELAY_SECONDS = 1.5  # gap between tickers on the full-ledger cron sweep — the "slowly" part
 CRON_TIME_BUDGET_SECONDS = 260  # stop with headroom under the 300s function cap
