@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useData, useScreeners } from "../App";
 import RunButton from "../components/RunButton";
 import { MethodologyNote, ScreenerLoading } from "../components/ScreenerTable";
@@ -323,10 +324,25 @@ function ValuationCard({ v, metric, from }: { v: any; metric: "pe" | "pb"; from:
   );
 }
 
-const SECTIONS: { title: string; ids: string[]; blurb: string }[] = [
-  { title: "Large caps vs the rest", ids: ["N500_N50", "MSC400_N50", "SC250_N50"], blurb: "The video: the last two months were a pause inside an uptrend since COVID, not a change of trend; worry if the channel breaks or the monthly MACD crosses down." },
-  { title: "Asset allocation", ids: ["EQ_GOLD", "GOLD_SILVER"], blurb: "The video: equity against gold is back in the zone that favours owning more equity and less gold; within precious metals, silver looks cheap against gold." },
-];
+interface Section { title: string; ids: string[]; blurb: string }
+const LARGE_CAPS: Section = { title: "Large caps vs the rest", ids: ["N500_N50", "MSC400_N50", "SC250_N50"], blurb: "The video: the last two months were a pause inside an uptrend since COVID, not a change of trend; worry if the channel breaks or the monthly MACD crosses down." };
+const ALLOCATION: Section = { title: "Asset allocation", ids: ["EQ_GOLD", "GOLD_SILVER"], blurb: "The video: equity against gold is back in the zone that favours owning more equity and less gold; within precious metals, silver looks cheap against gold." };
+
+function RatioSection({ sec, byId, from, children }: { sec: Section; byId: Map<string, any>; from: number; children?: React.ReactNode }) {
+  return (
+    <section className="mb-6">
+      <h2 className="text-sm font-semibold text-slate-700">{sec.title}</h2>
+      <p className="text-xs text-slate-500 mb-2">{sec.blurb}</p>
+      <div className="grid grid-cols-1 gap-3">
+        {sec.ids.map((id) => (byId.get(id) ? <RatioCard key={id} r={byId.get(id)} from={from} /> : null))}
+        {children}
+      </div>
+    </section>
+  );
+}
+
+// the open tab lives in the address (?tab=sectors), so it survives a refresh and can be bookmarked
+const TABS: [string, string][] = [["ratios", "Index ratios"], ["sectors", "Sector leaders"], ["metals", "Gold & silver"], ["valuation", "Index valuations"]];
 
 export default function Ratios() {
   const { bundle } = useData();
@@ -335,6 +351,8 @@ export default function Ratios() {
   const [range, setRange] = useState("all");
   const [metric, setMetric] = useState<"pe" | "pb">("pe");
   const from = useMemo(() => rangeStart(range), [range]);
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.find(([k]) => k === params.get("tab"))?.[0] ?? "ratios";
   const chip = (on: boolean) => `px-2.5 py-0.5 rounded-full border text-xs ${on ? "bg-indigo-600 text-white border-indigo-600" : "border-slate-300 text-slate-600 hover:border-slate-400"}`;
   if (!ready) return <ScreenerLoading label="Ratios" />;
   const byId = new Map<string, any>((entry?.rows ?? []).map((r: any) => [r.symbol, r]));
@@ -347,7 +365,7 @@ export default function Ratios() {
         <RunButton screener="ratioBoard" />
       </div>
       <MethodologyNote>
-        Built from StrategicAlpha's Weekly Community Connect of 28 Nov 2026 (<a className="underline" href="https://www.youtube.com/watch?v=irvL9YJACyE" target="_blank" rel="noreferrer">video</a>). The lines under each heading are what that video said then; the charts and numbers are live.
+        Built from StrategicAlpha's Weekly Community Connect of 28 Nov 2026 (<a className="underline" href="https://www.youtube.com/watch?v=irvL9YJACyE" target="_blank" rel="noreferrer">video</a>). The lines under each tab's heading are what that video said then; the charts and numbers are live.
         <br /><br />
         <b>A ratio</b> rising means the first item is beating the second. Charts show month-end points (index ratios and valuations use one NSE trading day a week). <b>Pctile</b> is the share of past readings that were lower.
         <b> Monthly MACD</b> (12, 26, 9) compares the MACD line with its signal line; "near cross" means the gap is small. The video does not give the settings for its moving average or draw rules for its channel, so these are our choices:
@@ -361,6 +379,14 @@ export default function Ratios() {
         <br /><br />
         The video also covers September-quarter sales and profit by index and a money-flow heatmap; those are not on this page. These are gauges, not signals or advice.
       </MethodologyNote>
+      <div role="tablist" aria-label="Ratios sections" className="flex gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-slate-200 mb-3">
+        {TABS.map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setParams({ tab: k }, { replace: true })}
+            className={`px-3 py-1.5 text-sm -mb-px border-b-2 ${tab === k ? "border-indigo-600 text-indigo-600 font-semibold" : "border-transparent text-slate-500 hover:text-slate-700"}`}>
+            {l}
+          </button>
+        ))}
+      </div>
       <div className="flex flex-wrap items-center gap-1.5 mb-3">
         <span className="text-xs text-slate-500">Range:</span>
         {RANGES.map(([k, l]) => <button key={k} className={chip(range === k)} onClick={() => setRange(k)}>{l}</button>)}
@@ -368,32 +394,28 @@ export default function Ratios() {
       {!entry?.rows?.length ? (
         <div className="text-sm text-slate-500 py-10 text-center">No data yet. Click Run now.</div>
       ) : (
-        <>
-          {SECTIONS.map((sec) => (
-            <Fragment key={sec.title}>
-            {sec.title === "Asset allocation" && <SectorSection rows={entry.rows} from={from} />}
-            <section className="mb-6">
-              <h2 className="text-sm font-semibold text-slate-700">{sec.title}</h2>
-              <p className="text-xs text-slate-500 mb-2">{sec.blurb}</p>
+        <div role="tabpanel">
+          {tab === "ratios" && <RatioSection sec={LARGE_CAPS} byId={byId} from={from} />}
+          {tab === "sectors" && <SectorSection rows={entry.rows} from={from} />}
+          {tab === "metals" && (
+            <RatioSection sec={ALLOCATION} byId={byId} from={from}>
+              {entry.silver && <SilverCard s={entry.silver} from={from} />}
+            </RatioSection>
+          )}
+          {tab === "valuation" && (
+            <section>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-semibold text-slate-700">Valuation against its own medians</h2>
+                <button className={chip(metric === "pe")} onClick={() => setMetric("pe")}>P/E</button>
+                <button className={chip(metric === "pb")} onClick={() => setMetric("pb")}>P/B</button>
+              </div>
+              <p className="text-xs text-slate-500 mb-2">The video: Nifty 50, Smallcap 250 and Microcap 250 look cheap against their medians; midcaps look relatively expensive, mainly on P/B. Check each claim on the charts.</p>
               <div className="grid grid-cols-1 gap-3">
-                {sec.ids.map((id) => (byId.get(id) ? <RatioCard key={id} r={byId.get(id)} from={from} /> : null))}
-                {sec.title === "Asset allocation" && entry.silver && <SilverCard s={entry.silver} from={from} />}
+                {(entry.valuation ?? []).map((v: any) => <ValuationCard key={v.index + metric} v={v} metric={metric} from={from} />)}
               </div>
             </section>
-            </Fragment>
-          ))}
-          <section>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-semibold text-slate-700">Valuation against its own medians</h2>
-              <button className={chip(metric === "pe")} onClick={() => setMetric("pe")}>P/E</button>
-              <button className={chip(metric === "pb")} onClick={() => setMetric("pb")}>P/B</button>
-            </div>
-            <p className="text-xs text-slate-500 mb-2">The video: Nifty 50, Smallcap 250 and Microcap 250 look cheap against their medians; midcaps look relatively expensive, mainly on P/B. Check each claim on the charts.</p>
-            <div className="grid grid-cols-1 gap-3">
-              {(entry.valuation ?? []).map((v: any) => <ValuationCard key={v.index + metric} v={v} metric={metric} from={from} />)}
-            </div>
-          </section>
-        </>
+          )}
+        </div>
       )}
     </div>
   );
