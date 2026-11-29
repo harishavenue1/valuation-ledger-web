@@ -179,7 +179,6 @@ export function valuationView(v: any, metric: "pe" | "pb"): View {
     const o = verdict(other);
     points.push(`${metric === "pe" ? "P/B" : "P/E"} cross-check: ${o.label.charAt(0).toLowerCase()}${o.label.slice(1)}.`);
   }
-  if (metric === "pb" && v.index === "Nifty Bank" && d.covid_low != null) points.push(`The 2020 low was ${d.covid_low}.`);
   return {
     ...verdict(d),
     points,

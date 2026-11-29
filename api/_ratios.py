@@ -287,7 +287,7 @@ def build(budget_s=60):
 
     valuation = []
     since_covid_end = "2020-12-31"
-    for label in ("Nifty 50", "Nifty 500", "Nifty Midcap 100", "Nifty Midcap 150", "Nifty Smallcap 250", "Nifty Microcap 250", "Nifty Bank", "Nifty Realty"):
+    for label in ("Nifty 50", "Nifty 500", "Nifty Midcap 100", "Nifty Midcap 150", "Nifty Smallcap 250", "Nifty Microcap 250"):  # broad indices only (2026-11-29: no sector valuations)
         row = {"index": label}
         for name, i in (("pe", 1), ("pb", 2)):
             s = col(label, i).dropna()

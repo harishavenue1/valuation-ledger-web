@@ -316,7 +316,6 @@ function ValuationCard({ v, metric, from }: { v: any; metric: "pe" | "pb"; from:
         {g(`vs median since ${d.from}`, d.med)}
         {d.med_new != null && g("vs median since Apr 2021", d.med_new)}
         <Stat k="Pctile" v={String(d.pctile)} title={`${d.pctile}% of weeks since ${d.from} were lower`} />
-        {metric === "pb" && v.index === "Nifty Bank" && d.covid_low != null && <Stat k="2020 low" v={String(d.covid_low)} />}
       </div>
       <Chart capSpikes={metric === "pe"} label={`${v.index} ${name} since ${d.from}, now ${d.now}`} lines={[line]} levels={levels} marker={metric === "pe" ? { t: ts("2021-04-01"), label: "P/E method changed" } : undefined} from={from} height={200} />
       <Legend items={[{ label: name, color: BLUE }, { label: `Median since ${d.from}: ${d.med}`, color: ORANGE, dash: true }, ...(levels.length > 1 ? [{ label: `Median since Apr 2021: ${d.med_new}`, color: VIOLET, dash: true }] : [])]} />
@@ -389,7 +388,7 @@ export default function Ratios() {
               <button className={chip(metric === "pe")} onClick={() => setMetric("pe")}>P/E</button>
               <button className={chip(metric === "pb")} onClick={() => setMetric("pb")}>P/B</button>
             </div>
-            <p className="text-xs text-slate-500 mb-2">The video: Nifty 50, Smallcap 250 and Microcap 250 look cheap against their medians; midcaps look relatively expensive, mainly on P/B; banks are at COVID-time P/B. Check each claim on the charts.</p>
+            <p className="text-xs text-slate-500 mb-2">The video: Nifty 50, Smallcap 250 and Microcap 250 look cheap against their medians; midcaps look relatively expensive, mainly on P/B. Check each claim on the charts.</p>
             <div className="grid grid-cols-1 gap-3">
               {(entry.valuation ?? []).map((v: any) => <ValuationCard key={v.index + metric} v={v} metric={metric} from={from} />)}
             </div>
