@@ -14,9 +14,13 @@ const SIDES: Record<string, [string, string]> = {
   N500_N50: ["broader market", "Nifty 50"],
   MSC400_N50: ["mid and small caps", "Nifty 50"],
   SC250_N50: ["small caps", "Nifty 50"],
+  MC250_N50: ["microcaps", "Nifty 50"],
   EQ_GOLD: ["equity", "gold"],
   GOLD_SILVER: ["gold", "silver"],
 };
+
+// a channel is fitted from March 2020, or from the first month there is data for (microcaps: May 2021)
+export const channelSince = (from: string) => (from < "2020-04-01" ? "since COVID" : `since ${new Date(from + "T00:00:00").toLocaleDateString("en-IN", { month: "short", year: "numeric" })}`);
 
 export function ratioView(r: any): View {
   if (r.group === "sector") return sectorView(r);
@@ -56,9 +60,10 @@ export function ratioView(r: any): View {
   if (r.channel) {
     const [, low, high] = r.channel.lines[r.channel.lines.length - 1];
     const p = r.channel.pos_sd;
-    points.push(p <= -2 ? `Below the channel since COVID (lower line ${num(low)}).`
-      : p >= 2 ? `Above the channel since COVID (upper line ${num(high)}).`
-      : `Inside the channel since COVID, ${p <= -1 ? "near its lower side" : p >= 1 ? "near its upper side" : "around the middle"} (lines ${num(low)} to ${num(high)}).`);
+    const since = channelSince(r.channel.from);
+    points.push(p <= -2 ? `Below the channel ${since} (lower line ${num(low)}).`
+      : p >= 2 ? `Above the channel ${since} (upper line ${num(high)}).`
+      : `Inside the channel ${since}, ${p <= -1 ? "near its lower side" : p >= 1 ? "near its upper side" : "around the middle"} (lines ${num(low)} to ${num(high)}).`);
   } else if (r.symbol === "EQ_GOLD" && r.zones?.length === 2) {
     const lo = r.zones[0].y, hi = r.zones[1].y;
     points.push(r.now <= lo ? `Inside the low zone (under ${num(lo)}), where this chart favours equity over gold.`

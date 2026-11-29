@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useData, useScreeners } from "../App";
 import RunButton from "../components/RunButton";
 import { MethodologyNote, ScreenerLoading } from "../components/ScreenerTable";
-import { LEADER_GROUPS, rankSectors, ratioView, silverView, valuationView, type View } from "./ratioViews";
+import { channelSince, LEADER_GROUPS, rankSectors, ratioView, silverView, valuationView, type View } from "./ratioViews";
 
 // 2026-11-29 — "create a ratios page and include all mentioned here" (StrategicAlpha Weekly Community Connect, 28 Nov 2026, youtube irvL9YJACyE),
 // then "make ratios page as charts not a table". Data: api/_ratios.py (NSE daily index file + Yahoo gold / silver / rupee).
@@ -269,10 +269,10 @@ function RatioCard({ r, from, rank }: { r: any; from: number; rank?: number }) {
         <Stat k={`vs ${r.ma_months}M avg`} v={pct(r.vs_ma)} tone={r.vs_ma >= 0 ? "up" : "down"} />
         {m && <Stat k="Monthly MACD" v={`${m.above ? "above signal" : "below signal"}${m.near_cross ? ", near cross" : ""}`} tone={m.near_cross ? "warn" : m.above ? "up" : "down"} title={m.since ? `${m.above ? "Above" : "Below"} since ${m.since}` : undefined} />}
         {r.group !== "allocation" && r.vs_prior5y_high != null && <Stat k="vs prior 5Y high" v={pct(r.vs_prior5y_high)} tone={r.vs_prior5y_high > 0 ? "up" : undefined} title="Against the highest month-end of the five years before the last three months; above zero = a breakout" />}
-        {r.channel && <Stat k="In channel" v={`${r.channel.pos_sd > 0 ? "+" : ""}${r.channel.pos_sd} of ±2`} tone={Math.abs(r.channel.pos_sd) >= 2 ? "warn" : undefined} title="Distance from the middle of the channel since COVID, in standard deviations. -2 is the lower line, +2 the upper." />}
+        {r.channel && <Stat k="In channel" v={`${r.channel.pos_sd > 0 ? "+" : ""}${r.channel.pos_sd} of ±2`} tone={Math.abs(r.channel.pos_sd) >= 2 ? "warn" : undefined} title="Distance from the middle of the trend channel, in standard deviations. -2 is the lower line, +2 the upper." />}
       </div>
       <Chart label={`${r.name}, monthly since ${r.from.slice(0, 4)}, now ${fmtV(r.now)}`} lines={[main, ma, ...ch]} levels={levels} from={from} />
-      <Legend items={[{ label: "Ratio", color: BLUE }, { label: ma.label, color: ORANGE }, ...(r.channel ? [{ label: "Channel since COVID", color: GUIDE, dash: true }] : []), ...(levels.length ? [{ label: `Zones: ${levels.map((l) => `${Number(fmtV(l.y))}${/[a-z]/i.test(l.label) ? ` (${l.label})` : ""}`).join(" and ")}`, color: VIOLET, dash: true }] : [])]} />
+      <Legend items={[{ label: "Ratio", color: BLUE }, { label: ma.label, color: ORANGE }, ...(r.channel ? [{ label: `Channel ${channelSince(r.channel.from)}`, color: GUIDE, dash: true }] : []), ...(levels.length ? [{ label: `Zones: ${levels.map((l) => `${Number(fmtV(l.y))}${/[a-z]/i.test(l.label) ? ` (${l.label})` : ""}`).join(" and ")}`, color: VIOLET, dash: true }] : [])]} />
     </Card>
   );
 }
@@ -325,7 +325,7 @@ function ValuationCard({ v, metric, from }: { v: any; metric: "pe" | "pb"; from:
 }
 
 interface Section { title: string; ids: string[]; blurb: string }
-const LARGE_CAPS: Section = { title: "Large caps vs the rest", ids: ["N500_N50", "MSC400_N50", "SC250_N50"], blurb: "The video: the last two months were a pause inside an uptrend since COVID, not a change of trend; worry if the channel breaks or the monthly MACD crosses down." };
+const LARGE_CAPS: Section = { title: "Large caps vs the rest", ids: ["N500_N50", "MSC400_N50", "SC250_N50", "MC250_N50"], blurb: "The video: the last two months were a pause inside an uptrend since COVID, not a change of trend; worry if the channel breaks or the monthly MACD crosses down." };
 const ALLOCATION: Section = { title: "Asset allocation", ids: ["EQ_GOLD", "GOLD_SILVER"], blurb: "The video: equity against gold is back in the zone that favours owning more equity and less gold; within precious metals, silver looks cheap against gold." };
 
 function RatioSection({ sec, byId, from, children }: { sec: Section; byId: Map<string, any>; from: number; children?: React.ReactNode }) {

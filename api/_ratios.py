@@ -253,6 +253,9 @@ def build(budget_s=60):
         ("N500_N50", "Nifty 500 ÷ Nifty 50", "Nifty 500", "NSE:CNX500/NSE:NIFTY", "Rising = the broader market is beating the largest 50.", True),
         ("MSC400_N50", "MidSmallcap 400 ÷ Nifty 50", "Nifty MidSmallcap 400", "NSE:NIFTYMIDSML400/NSE:NIFTY", "Rising = mid and small caps are beating large caps.", True),
         ("SC250_N50", "Smallcap 250 ÷ Nifty 50", "Nifty Smallcap 250", "NSE:NIFTYSMLCAP250/NSE:NIFTY", "The small-cap cycle: below its moving average with a monthly MACD breakdown is when small caps have struggled.", True),
+        # 2026-11-29 "add microcap index under Large caps vs the rest" (not one of the video's ratio charts)
+        ("MC250_N50", "Microcap 250 ÷ Nifty 50", "Nifty Microcap 250", "NSE:NIFTY_MICROCAP250/NSE:NIFTY",
+         "Rising = the smallest companies are beating the largest 50. Not one of the video's ratio charts; NSE's daily file has this index only from May 2021, so its channel starts there.", True),
     ):
         add(_ratio_block(key, title, tv, (col(label, 0) / n50), "equity", note, channel=channel))
     for key, short, label, sym in SECTORS:  # the page orders these by leadership
