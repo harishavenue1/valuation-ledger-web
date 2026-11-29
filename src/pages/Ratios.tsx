@@ -173,7 +173,7 @@ const Card = ({ view, note, children }: { view: View; note?: string; children: R
   </div>
 );
 
-// every sector in leadership order; bars show the leadership score, right of the middle line = beating the Nifty 50
+// every sector in leadership order; bars show the average 30/60/90 day change against the Nifty 50, right of the middle line = beating it
 function Leaderboard({ ranked, onPick }: { ranked: ReturnType<typeof rankSectors>; onPick: (symbol: string) => void }) {
   const max = Math.max(1, ...ranked.map((x) => Math.abs(x.score)));
   return (
@@ -189,7 +189,7 @@ function Leaderboard({ ranked, onPick }: { ranked: ReturnType<typeof rankSectors
             {members.map(({ r, score, rank }) => (
               <button key={r.symbol} onClick={() => onPick(r.symbol)}
                 className="w-full grid grid-cols-[22px_132px_minmax(0,1fr)_52px] sm:grid-cols-[22px_220px_minmax(0,1fr)_52px] items-center gap-2 py-0.5 text-left rounded hover:bg-slate-50"
-                title={`3 months ${pct(r.chg_3m)}, 6 months ${pct(r.chg_6m)}, 1 year ${pct(r.chg_1y)} against the Nifty 50. Click for the chart.`}>
+                title={`30 days ${pct(r.chg_1m)}, 60 days ${pct(r.chg_60d)}, 90 days ${pct(r.chg_3m)} against the Nifty 50. Click for the chart.`}>
                 <span className="text-[11px] text-slate-400 text-right tabular-nums">{rank}</span>
                 <span className="text-xs text-slate-700 truncate">{r.sector}{r.series.length < 36 && <span className="text-slate-400"> (short history)</span>}</span>
                 <span className="relative block h-3">
@@ -230,8 +230,8 @@ function SectorSection({ rows, from }: { rows: any[]; from: number }) {
     <section className="mb-6">
       <h2 className="text-sm font-semibold text-slate-700">Sector leadership</h2>
       <p className="text-xs text-slate-500 mb-2">
-        {ranked.length} sectors against the Nifty 50, leader first: grouped by trend (leading, turning up, losing ground lately, weak trend), then ordered inside each group by how far each beat the Nifty
-        (3 months 40%, 6 months 30%, 1 year 30%). A sector in a lower group can still have a higher score. Some sectors overlap, such as Bank, Private Bank and Financial Services. The video of 28 Nov picked Bank (broken out of a five-year range against the Nifty)
+        {ranked.length} sectors, leader first. The score is how much each sector's index gained or lost against the Nifty 50 over 30, 60 and 90 days, with equal weight on each
+        (measured to the nearest week). Some sectors overlap, such as Bank, Private Bank and Financial Services. The video of 28 Nov picked Bank (broken out of a five-year range against the Nifty)
         and Realty (index broken out; ratio in a symmetrical pattern).
       </p>
       <div className="grid grid-cols-1 gap-3">
@@ -264,7 +264,7 @@ function RatioCard({ r, from, rank }: { r: any; from: number; rank?: number }) {
         <span className="ml-auto text-lg font-semibold tabular-nums text-slate-800">{fmtV(r.now)}</span>
       </div>
       <div className="flex flex-wrap gap-1 mt-1 mb-1">
-        {chgStat("1M", r.chg_1m)}{chgStat("3M", r.chg_3m)}{chgStat("1Y", r.chg_1y)}
+        {r.group === "sector" ? <>{chgStat("30D", r.chg_1m)}{chgStat("60D", r.chg_60d)}{chgStat("90D", r.chg_3m)}</> : <>{chgStat("1M", r.chg_1m)}{chgStat("3M", r.chg_3m)}{chgStat("1Y", r.chg_1y)}</>}
         <Stat k="Pctile" v={String(r.pctile)} title={`${r.pctile}% of readings since ${r.from.slice(0, 4)} were lower`} />
         <Stat k={`vs ${r.ma_months}M avg`} v={pct(r.vs_ma)} tone={r.vs_ma >= 0 ? "up" : "down"} />
         {m && <Stat k="Monthly MACD" v={`${m.above ? "above signal" : "below signal"}${m.near_cross ? ", near cross" : ""}`} tone={m.near_cross ? "warn" : m.above ? "up" : "down"} title={m.since ? `${m.above ? "Above" : "Below"} since ${m.since}` : undefined} />}
@@ -372,7 +372,7 @@ export default function Ratios() {
         a 20-month average, and a straight channel fitted since March 2020 (two standard deviations either side). The equity ÷ gold zones are the lowest and highest fifth of the history shown.
         <br /><br />
         <b>The view beside each chart</b> is written by fixed rules from the latest numbers and does not change with the range you pick.
-        For ratios: above a rising 20-month average is "leading"; a rising average with the ratio under it, or down 3% or more in 3 months, is a "pause" ("losing ground lately" for sectors, which also need a positive leadership score to count as leading); above a falling average is "turning" (above a flat one, "gaining"); below an average that is not rising means the other side is leading ("weak trend" for sectors). The average counts as flat if it moved under 1% in 6 months.
+        Sectors are ranked and labelled only on the average of their 30, 60 and 90 day change against the Nifty 50; their other lines are background. For the other ratios: above a rising 20-month average is "leading"; a rising average with the ratio under it, or down 3% or more in 3 months, is a "pause"; above a falling average is "turning" (above a flat one, "gaining"); below an average that is not rising means the other side is leading. The average counts as flat if it moved under 1% in 6 months.
         For valuations: within 5% of a median is "about usual".
         <br /><br />
         <b>Valuation caution:</b> from April 2021 NSE calculates index P/E on consolidated earnings. A ten-year P/E median mixes the two methods, so each chart also shows the median since the change. Nifty Microcap 250 history starts in 2021.

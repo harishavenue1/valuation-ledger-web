@@ -208,7 +208,7 @@ def _ratio_block(key, title, tv, r, group, note, zones=None, channel=False, ma_m
     block = {
         "symbol": key, "name": title, "group": group, "note": note, "tv": tv,
         "now": cur, "as_of": last.date().isoformat(), "from": r.index[0].date().isoformat(),
-        "chg_1w": chg(7), "chg_1m": chg(30), "chg_3m": chg(91), "chg_6m": chg(182), "chg_1y": chg(365),
+        "chg_1w": chg(7), "chg_1m": chg(30), "chg_60d": chg(60), "chg_3m": chg(91), "chg_6m": chg(182), "chg_1y": chg(365),
         "pctile": round(float((r < cur).mean() * 100)),
         "low": float(r.min()), "high": float(r.max()), "median": float(r.median()),
         "vs_ma": round((cur / float(ma.iloc[-1]) - 1) * 100, 1), "ma_months": ma_months,
