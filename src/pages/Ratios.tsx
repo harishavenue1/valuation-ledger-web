@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useData, useScreeners } from "../App";
 import RunButton from "../components/RunButton";
 import { MethodologyNote, ScreenerLoading } from "../components/ScreenerTable";
-import { ratioView, silverView, valuationView, type View } from "./ratioViews";
+import { LEADER_GROUPS, rankSectors, ratioView, silverView, valuationView, type View } from "./ratioViews";
 
 // 2026-11-29 — "create a ratios page and include all mentioned here" (StrategicAlpha Weekly Community Connect, 28 Nov 2026, youtube irvL9YJACyE),
 // then "make ratios page as charts not a table". Data: api/_ratios.py (NSE daily index file + Yahoo gold / silver / rupee).
@@ -172,7 +172,83 @@ const Card = ({ view, note, children }: { view: View; note?: string; children: R
   </div>
 );
 
-function RatioCard({ r, from }: { r: any; from: number }) {
+// every sector in leadership order; bars show the leadership score, right of the middle line = beating the Nifty 50
+function Leaderboard({ ranked, onPick }: { ranked: ReturnType<typeof rankSectors>; onPick: (symbol: string) => void }) {
+  const max = Math.max(1, ...ranked.map((x) => Math.abs(x.score)));
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white p-3">
+      {LEADER_GROUPS.map((g, gi) => {
+        const members = ranked.filter((x) => x.group === gi);
+        return (
+          <div key={g.title} className="mb-2 last:mb-0">
+            <div className="flex items-center gap-2 mb-1">
+              <span className={`rounded border px-1.5 text-[11px] font-semibold ${TONE[g.tone]}`}>{g.title}</span>
+              <span className="text-[11px] text-slate-400">{members.length || "none right now"}</span>
+            </div>
+            {members.map(({ r, score, rank }) => (
+              <button key={r.symbol} onClick={() => onPick(r.symbol)}
+                className="w-full grid grid-cols-[22px_132px_minmax(0,1fr)_52px] sm:grid-cols-[22px_220px_minmax(0,1fr)_52px] items-center gap-2 py-0.5 text-left rounded hover:bg-slate-50"
+                title={`3 months ${pct(r.chg_3m)}, 6 months ${pct(r.chg_6m)}, 1 year ${pct(r.chg_1y)} against the Nifty 50. Click for the chart.`}>
+                <span className="text-[11px] text-slate-400 text-right tabular-nums">{rank}</span>
+                <span className="text-xs text-slate-700 truncate">{r.sector}{r.series.length < 36 && <span className="text-slate-400"> (short history)</span>}</span>
+                <span className="relative block h-3">
+                  <span className="absolute inset-y-0 left-1/2 w-px" style={{ background: GUIDE }} />
+                  <span className="absolute inset-y-0.5" style={{
+                    background: score >= 0 ? BLUE : ORANGE, width: `${(Math.abs(score) / max) * 50}%`,
+                    ...(score >= 0 ? { left: "50%", borderRadius: "0 4px 4px 0" } : { right: "50%", borderRadius: "4px 0 0 4px" }),
+                  }} />
+                </span>
+                <span className="text-xs text-slate-700 text-right tabular-nums">{score > 0 ? "+" : ""}{score.toFixed(1)}%</span>
+              </button>
+            ))}
+          </div>
+        );
+      })}
+      <Legend items={[{ label: "Beating the Nifty 50", color: BLUE }, { label: "Trailing it", color: ORANGE }]} />
+    </div>
+  );
+}
+
+const TOP_SECTORS = 5;
+
+function SectorSection({ rows, from }: { rows: any[]; from: number }) {
+  const ranked = useMemo(() => rankSectors(rows), [rows]);
+  const [all, setAll] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => {
+    if (!picked) return;
+    document.getElementById(`sector-${picked}`)?.scrollIntoView({ block: "center" });
+    setPicked(null);
+  }, [picked, all]);
+  if (!ranked.length) return null;
+  const pick = (symbol: string) => {
+    if (ranked.findIndex((x) => x.r.symbol === symbol) >= TOP_SECTORS) setAll(true);
+    setPicked(symbol);
+  };
+  return (
+    <section className="mb-6">
+      <h2 className="text-sm font-semibold text-slate-700">Sector leadership</h2>
+      <p className="text-xs text-slate-500 mb-2">
+        {ranked.length} sectors against the Nifty 50, leader first: grouped by trend (leading, turning up, losing ground lately, weak trend), then ordered inside each group by how far each beat the Nifty
+        (3 months 40%, 6 months 30%, 1 year 30%). A sector in a lower group can still have a higher score. Some sectors overlap, such as Bank, Private Bank and Financial Services. The video of 28 Nov picked Bank (broken out of a five-year range against the Nifty)
+        and Realty (index broken out; ratio in a symmetrical pattern).
+      </p>
+      <div className="grid grid-cols-1 gap-3">
+        <Leaderboard ranked={ranked} onPick={pick} />
+        {ranked.slice(0, all ? ranked.length : TOP_SECTORS).map(({ r, rank }) => (
+          <div key={r.symbol} id={`sector-${r.symbol}`} className="min-w-0"><RatioCard r={r} from={from} rank={rank} /></div>
+        ))}
+      </div>
+      {ranked.length > TOP_SECTORS && (
+        <button className="mt-2 px-3 py-1 rounded-full border border-slate-300 text-xs text-slate-600 hover:border-slate-400" onClick={() => setAll(!all)}>
+          {all ? `Show only the top ${TOP_SECTORS} charts` : `Show all ${ranked.length} sector charts`}
+        </button>
+      )}
+    </section>
+  );
+}
+
+function RatioCard({ r, from, rank }: { r: any; from: number; rank?: number }) {
   const main: Line = { label: "Ratio", color: BLUE, points: (r.series as Pt[]).map((p) => ({ t: ts(p[0]), v: p[1] })) };
   const ma: Line = { label: `${r.ma_months}-month average`, color: ORANGE, width: 1.5, points: (r.series as Pt[]).map((p) => ({ t: ts(p[0]), v: p[2] as number })) };
   const ch: Line[] = r.channel
@@ -183,7 +259,7 @@ function RatioCard({ r, from }: { r: any; from: number }) {
   return (
     <Card view={ratioView(r)} note={r.note}>
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <a href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(r.tv)}`} target="_blank" rel="noreferrer" className="font-semibold text-sm text-indigo-700 hover:underline" title={`Open ${r.tv} on TradingView`}>{r.name} ↗</a>
+        <a href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(r.tv)}`} target="_blank" rel="noreferrer" className="font-semibold text-sm text-indigo-700 hover:underline" title={`Open ${r.tv} on TradingView`}>{rank ? `${rank}. ` : ""}{r.name} ↗</a>
         <span className="ml-auto text-lg font-semibold tabular-nums text-slate-800">{fmtV(r.now)}</span>
       </div>
       <div className="flex flex-wrap gap-1 mt-1 mb-1">
@@ -191,7 +267,7 @@ function RatioCard({ r, from }: { r: any; from: number }) {
         <Stat k="Pctile" v={String(r.pctile)} title={`${r.pctile}% of readings since ${r.from.slice(0, 4)} were lower`} />
         <Stat k={`vs ${r.ma_months}M avg`} v={pct(r.vs_ma)} tone={r.vs_ma >= 0 ? "up" : "down"} />
         {m && <Stat k="Monthly MACD" v={`${m.above ? "above signal" : "below signal"}${m.near_cross ? ", near cross" : ""}`} tone={m.near_cross ? "warn" : m.above ? "up" : "down"} title={m.since ? `${m.above ? "Above" : "Below"} since ${m.since}` : undefined} />}
-        {r.group === "equity" && r.vs_prior5y_high != null && <Stat k="vs prior 5Y high" v={pct(r.vs_prior5y_high)} tone={r.vs_prior5y_high > 0 ? "up" : undefined} title="Against the highest month-end of the five years before the last three months; above zero = a breakout" />}
+        {r.group !== "allocation" && r.vs_prior5y_high != null && <Stat k="vs prior 5Y high" v={pct(r.vs_prior5y_high)} tone={r.vs_prior5y_high > 0 ? "up" : undefined} title="Against the highest month-end of the five years before the last three months; above zero = a breakout" />}
         {r.channel && <Stat k="In channel" v={`${r.channel.pos_sd > 0 ? "+" : ""}${r.channel.pos_sd} of ±2`} tone={Math.abs(r.channel.pos_sd) >= 2 ? "warn" : undefined} title="Distance from the middle of the channel since COVID, in standard deviations. -2 is the lower line, +2 the upper." />}
       </div>
       <Chart label={`${r.name}, monthly since ${r.from.slice(0, 4)}, now ${fmtV(r.now)}`} lines={[main, ma, ...ch]} levels={levels} from={from} />
@@ -250,7 +326,6 @@ function ValuationCard({ v, metric, from }: { v: any; metric: "pe" | "pb"; from:
 
 const SECTIONS: { title: string; ids: string[]; blurb: string }[] = [
   { title: "Large caps vs the rest", ids: ["N500_N50", "MSC400_N50", "SC250_N50"], blurb: "The video: the last two months were a pause inside an uptrend since COVID, not a change of trend; worry if the channel breaks or the monthly MACD crosses down." },
-  { title: "Sector leadership", ids: ["BANK_N50", "REALTY_N50"], blurb: "The video: Bank Nifty has broken out of a five-year range against the Nifty. For Realty it says the index has broken out, while the ratio shows a symmetrical pattern. It expects both to keep leading." },
   { title: "Asset allocation", ids: ["EQ_GOLD", "GOLD_SILVER"], blurb: "The video: equity against gold is back in the zone that favours owning more equity and less gold; within precious metals, silver looks cheap against gold." },
 ];
 
@@ -280,7 +355,7 @@ export default function Ratios() {
         a 20-month average, and a straight channel fitted since March 2020 (two standard deviations either side). The equity ÷ gold zones are the lowest and highest fifth of the history shown.
         <br /><br />
         <b>The view beside each chart</b> is written by fixed rules from the latest numbers and does not change with the range you pick.
-        For ratios: above a rising 20-month average is "leading"; a rising average with the ratio under it, or down 3% or more in 3 months, is a "pause"; above a falling average is "turning"; below an average that is not rising means the other side is leading. The average counts as flat if it moved under 1% in 6 months.
+        For ratios: above a rising 20-month average is "leading"; a rising average with the ratio under it, or down 3% or more in 3 months, is a "pause" ("losing ground lately" for sectors, which also need a positive leadership score to count as leading); above a falling average is "turning" (above a flat one, "gaining"); below an average that is not rising means the other side is leading ("weak trend" for sectors). The average counts as flat if it moved under 1% in 6 months.
         For valuations: within 5% of a median is "about usual".
         <br /><br />
         <b>Valuation caution:</b> from April 2021 NSE calculates index P/E on consolidated earnings. A ten-year P/E median mixes the two methods, so each chart also shows the median since the change. Nifty Microcap 250 history starts in 2021.
@@ -296,7 +371,9 @@ export default function Ratios() {
       ) : (
         <>
           {SECTIONS.map((sec) => (
-            <section key={sec.title} className="mb-6">
+            <Fragment key={sec.title}>
+            {sec.title === "Asset allocation" && <SectorSection rows={entry.rows} from={from} />}
+            <section className="mb-6">
               <h2 className="text-sm font-semibold text-slate-700">{sec.title}</h2>
               <p className="text-xs text-slate-500 mb-2">{sec.blurb}</p>
               <div className="grid grid-cols-1 gap-3">
@@ -304,6 +381,7 @@ export default function Ratios() {
                 {sec.title === "Asset allocation" && entry.silver && <SilverCard s={entry.silver} from={from} />}
               </div>
             </section>
+            </Fragment>
           ))}
           <section>
             <div className="flex flex-wrap items-center gap-2">

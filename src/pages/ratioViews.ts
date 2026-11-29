@@ -3,6 +3,7 @@
 
 export type Tone = "up" | "down" | "warn" | "flat";
 export interface View { label: string; tone: Tone; points: string[]; watch?: string }
+export type State = "lead" | "turn" | "gain" | "pause" | "behind";
 
 const num = (v: number) => String(Number(Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toFixed(Math.abs(v) >= 0.1 ? 3 : 4)));
 const signed = (v: number) => `${v > 0 ? "+" : ""}${Math.round(v * 10) / 10}%`;
@@ -13,13 +14,12 @@ const SIDES: Record<string, [string, string]> = {
   N500_N50: ["broader market", "Nifty 50"],
   MSC400_N50: ["mid and small caps", "Nifty 50"],
   SC250_N50: ["small caps", "Nifty 50"],
-  BANK_N50: ["banks", "Nifty 50"],
-  REALTY_N50: ["realty", "Nifty 50"],
   EQ_GOLD: ["equity", "gold"],
   GOLD_SILVER: ["gold", "silver"],
 };
 
-export function ratioView(r: any): View {
+export function ratioView(r: any): View & { state: State } {
+  const sector = r.group === "sector";
   const [a, b] = SIDES[r.symbol] ?? ["the top item", "the bottom item"];
   const series: any[] = r.series;
   const ma: number = series[series.length - 1][2];
@@ -28,18 +28,25 @@ export function ratioView(r: any): View {
   const above = r.vs_ma >= 0;
   const m = r.macd_m, w = r.macd_w;
 
-  let state: "lead" | "pause" | "turn" | "gain" | "behind";
+  let state: State;
   if (slope === "rising") state = above && !(r.chg_3m <= -3) ? "lead" : "pause";
   else if (above) state = slope === "falling" ? "turn" : "gain";
   else state = "behind";
+  if (sector && state === "lead" && leaderScore(r) <= 0) state = "pause"; // a sector has to be beating the Nifty to count as leading
 
-  const label = {
+  const label = (sector ? {
+    lead: "Leading",
+    pause: "Losing ground lately",
+    turn: "Turning up",
+    gain: "Gaining, longer trend flat",
+    behind: "Weak trend",
+  } : {
     lead: `${cap(a)} leading`,
     pause: `Pause: ${a} giving up ground`,
     turn: `Turning towards ${a}`,
     gain: `${cap(a)} gaining, longer trend flat`,
     behind: `${cap(b)} leading`,
-  }[state];
+  })[state];
   const tone: Tone = state === "lead" ? "up" : state === "behind" ? "down" : state === "pause" ? "warn" : "flat";
 
   const points: string[] = [];
@@ -59,7 +66,7 @@ export function ratioView(r: any): View {
     points.push(p <= -2 ? `Below the channel since COVID (lower line ${num(low)}).`
       : p >= 2 ? `Above the channel since COVID (upper line ${num(high)}).`
       : `Inside the channel since COVID, ${p <= -1 ? "near its lower side" : p >= 1 ? "near its upper side" : "around the middle"} (lines ${num(low)} to ${num(high)}).`);
-  } else if (r.symbol === "BANK_N50" || r.symbol === "REALTY_N50") {
+  } else if (sector) {
     if (r.vs_prior5y_high != null) points.push(r.vs_prior5y_high > 0
       ? `${r.vs_prior5y_high}% above its earlier five-year high: a breakout on the ratio.`
       : `${Math.abs(r.vs_prior5y_high)}% below its earlier five-year high: no breakout on the ratio yet.`);
@@ -75,15 +82,43 @@ export function ratioView(r: any): View {
       : "Below 80: silver is no longer cheap against gold.");
   }
 
+  if (series.length < 36) points.push(`Short history (NSE's daily file has it only from ${new Date(r.from + "T00:00:00").toLocaleDateString("en-IN", { month: "short", year: "numeric" })}), so give this less weight.`);
+
   const low = r.channel ? r.channel.lines[r.channel.lines.length - 1][1] : null;
-  const breakLine = low != null ? `the ratio breaks the channel's lower line (${num(low)})` : `a month ends below the 20-month average (${num(ma)})`;
+  const breakLine = low != null ? `the ratio breaks the channel's lower line (${num(low)})` : above ? `a month ends below the 20-month average (${num(ma)})` : "the 20-month average stops rising";
   let watch: string;
   if (state === "lead") watch = `Weaker if ${m?.above ? "monthly momentum turns down or " : ""}${breakLine}.`;
   else if (state === "pause") watch = `${above ? "Back on track if the ratio turns up again" : `Back on track if it closes a month above ${num(ma)}`}. Trend in doubt if ${m?.above ? "monthly momentum turns down or " : ""}${breakLine}.`;
   else if (state === "turn" || state === "gain") watch = `Confirmed if the 20-month average turns up. Fails if a month ends back below it (${num(ma)}).`;
   else watch = `Improves if a month ends above the 20-month average (${num(ma)})${m && !m.above ? " and monthly momentum turns up" : ""}.`;
 
-  return { label, tone, points, watch };
+  return { label, tone, points, watch, state };
+}
+
+// Leadership order: trend state first (leading, turning up, pausing, lagging), then the score inside each group
+export const LEADER_GROUPS: { title: string; states: State[]; tone: Tone }[] = [
+  { title: "Leading", states: ["lead"], tone: "up" },
+  { title: "Turning up", states: ["turn", "gain"], tone: "flat" },
+  { title: "Losing ground lately, longer trend still up", states: ["pause"], tone: "warn" },
+  { title: "Weak trend", states: ["behind"], tone: "down" },
+];
+
+// how much the sector beat (+) or trailed (-) the Nifty 50: 3 months 40%, 6 months 30%, 1 year 30%
+function leaderScore(r: any): number {
+  const parts = [[r.chg_3m, 0.4], [r.chg_6m, 0.3], [r.chg_1y, 0.3]].filter(([v]) => v != null) as number[][];
+  const weight = parts.reduce((t, [, w]) => t + w, 0);
+  return weight ? parts.reduce((t, [v, w]) => t + v * w, 0) / weight : 0;
+}
+
+export function rankSectors(rows: any[]) {
+  return rows
+    .filter((r) => r.group === "sector")
+    .map((r) => {
+      const state = ratioView(r).state;
+      return { r, score: leaderScore(r), group: LEADER_GROUPS.findIndex((g) => g.states.includes(state)) };
+    })
+    .sort((a, b) => a.group - b.group || b.score - a.score)
+    .map((x, i) => ({ ...x, rank: i + 1 }));
 }
 
 export function silverView(s: any): View {

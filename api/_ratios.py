@@ -32,6 +32,36 @@ INDEX_NAMES = {
     "Nifty Bank": ["Nifty Bank"],
     "Nifty Realty": ["Nifty Realty"],
 }
+# 2026-11-29 ("leadership wont be same always, add all sectors majorly tracked, list them in order of leadership"):
+# (key, shown name, name in NSE's daily file, TradingView symbol - each checked against TradingView's symbol search)
+SECTORS = [
+    ("AUTO_N50", "Auto", "Nifty Auto", "CNXAUTO"),
+    ("BANK_N50", "Bank", "Nifty Bank", "BANKNIFTY"),
+    ("PVTBANK_N50", "Private Bank", "Nifty Private Bank", "NIFTYPVTBANK"),
+    ("PSUBANK_N50", "PSU Bank", "Nifty PSU Bank", "CNXPSUBANK"),
+    ("FINSERV_N50", "Financial Services", "Nifty Financial Services", "CNXFINANCE"),
+    ("CAPMKT_N50", "Capital Markets", "Nifty Capital Markets", "NIFTY_CAPITAL_MKT"),
+    ("IT_N50", "IT", "Nifty IT", "CNXIT"),
+    ("FMCG_N50", "FMCG", "Nifty FMCG", "CNXFMCG"),
+    ("CONSDUR_N50", "Consumer Durables", "Nifty Consumer Durables", "NIFTY_CONSR_DURBL"),
+    ("CONSUMP_N50", "Consumption", "Nifty India Consumption", "CNXCONSUMPTION"),
+    ("PHARMA_N50", "Pharma", "Nifty Pharma", "CNXPHARMA"),
+    ("HEALTH_N50", "Healthcare", "Nifty Healthcare Index", "NIFTY_HEALTHCARE"),
+    ("METAL_N50", "Metal", "Nifty Metal", "CNXMETAL"),
+    ("COMMOD_N50", "Commodities", "Nifty Commodities", "CNXCOMMODITIES"),
+    ("CHEM_N50", "Chemicals", "Nifty Chemicals", "NIFTY_CHEMICALS"),
+    ("OILGAS_N50", "Oil & Gas", "Nifty Oil & Gas", "NIFTY_OIL_AND_GAS"),
+    ("ENERGY_N50", "Energy", "Nifty Energy", "CNXENERGY"),
+    ("INFRA_N50", "Infrastructure", "Nifty Infrastructure", "CNXINFRA"),
+    ("PSE_N50", "PSE (public sector)", "Nifty PSE", "CNXPSE"),
+    ("DEFENCE_N50", "Defence", "Nifty India Defence", "NIFTY_IND_DEFENCE"),
+    ("MFG_N50", "Manufacturing", "Nifty India Manufacturing", "NIFTY_INDIA_MFG"),
+    ("REALTY_N50", "Realty", "Nifty Realty", "CNXREALTY"),
+    ("MEDIA_N50", "Media", "Nifty Media", "CNXMEDIA"),
+]
+for _, _, _label, _ in SECTORS:
+    INDEX_NAMES.setdefault(_label, [_label])
+LABELS_V = 2  # raise when INDEX_NAMES grows: stored weeks are then re-read from NSE
 _ALIAS = {a.lower(): k for k, v in INDEX_NAMES.items() for a in v}
 
 
@@ -83,6 +113,17 @@ def update_history(budget_s=60, today=None):
         key = start.isoformat()
         w += 1
         have = weeks.get(key)
+        if have and have.get("k") != LABELS_V:  # stored before the index list grew: read the same day again
+            if time.monotonic() - t0 > budget_s or errors >= 5:
+                break
+            try:
+                v = _fetch_day(date.fromisoformat(have["d"]), session)
+                if v:
+                    have = weeks[key] = {"d": have["d"], "v": v, "k": LABELS_V}
+                    fetched += 1
+            except Exception:
+                errors += 1
+                time.sleep(2)
         last_two = w <= 2  # this week and last week: keep walking forward to the latest published day
         if have and not (last_two and have["d"] < min(today, start + timedelta(days=4)).isoformat()):
             continue
@@ -95,7 +136,7 @@ def update_history(budget_s=60, today=None):
                     continue
                 v = _fetch_day(d, session)
                 if v:
-                    weeks[key] = {"d": d.isoformat(), "v": v}
+                    weeks[key] = {"d": d.isoformat(), "v": v, "k": LABELS_V}
                     fetched += 1
                     break
         except Exception:
@@ -167,7 +208,7 @@ def _ratio_block(key, title, tv, r, group, note, zones=None, channel=False, ma_m
     block = {
         "symbol": key, "name": title, "group": group, "note": note, "tv": tv,
         "now": cur, "as_of": last.date().isoformat(), "from": r.index[0].date().isoformat(),
-        "chg_1w": chg(7), "chg_1m": chg(30), "chg_3m": chg(91), "chg_1y": chg(365),
+        "chg_1w": chg(7), "chg_1m": chg(30), "chg_3m": chg(91), "chg_6m": chg(182), "chg_1y": chg(365),
         "pctile": round(float((r < cur).mean() * 100)),
         "low": float(r.min()), "high": float(r.max()), "median": float(r.median()),
         "vs_ma": round((cur / float(ma.iloc[-1]) - 1) * 100, 1), "ma_months": ma_months,
@@ -212,10 +253,12 @@ def build(budget_s=60):
         ("N500_N50", "Nifty 500 ÷ Nifty 50", "Nifty 500", "NSE:CNX500/NSE:NIFTY", "Rising = the broader market is beating the largest 50.", True),
         ("MSC400_N50", "MidSmallcap 400 ÷ Nifty 50", "Nifty MidSmallcap 400", "NSE:NIFTYMIDSML400/NSE:NIFTY", "Rising = mid and small caps are beating large caps.", True),
         ("SC250_N50", "Smallcap 250 ÷ Nifty 50", "Nifty Smallcap 250", "NSE:NIFTYSMLCAP250/NSE:NIFTY", "The small-cap cycle: below its moving average with a monthly MACD breakdown is when small caps have struggled.", True),
-        ("BANK_N50", "Bank Nifty ÷ Nifty 50", "Nifty Bank", "NSE:BANKNIFTY/NSE:NIFTY", "Watched for a breakout from a multi-year range.", False),
-        ("REALTY_N50", "Nifty Realty ÷ Nifty 50", "Nifty Realty", "NSE:CNXREALTY/NSE:NIFTY", "Watched for a breakout from a converging (symmetrical) pattern.", False),
     ):
         add(_ratio_block(key, title, tv, (col(label, 0) / n50), "equity", note, channel=channel))
+    for key, short, label, sym in SECTORS:  # the page orders these by leadership
+        b = _ratio_block(key, f"{short} ÷ Nifty 50", f"NSE:{sym}/NSE:NIFTY", col(label, 0) / n50, "sector", None)
+        if b:
+            add({**b, "sector": short})
 
     gold, silver, fx, nifty_long = _yahoo("GC=F"), _yahoo("SI=F"), _yahoo("INR=X"), _yahoo("^NSEI")
     silver_info = None
