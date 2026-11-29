@@ -229,7 +229,7 @@ function ValuationCard({ v, metric, from }: { v: any; metric: "pe" | "pb"; from:
 
 const SECTIONS: { title: string; ids: string[]; blurb: string }[] = [
   { title: "Large caps vs the rest", ids: ["N500_N50", "MSC400_N50", "SC250_N50"], blurb: "The video: the last two months were a pause inside an uptrend since COVID, not a change of trend; worry if the channel breaks or the monthly MACD crosses down." },
-  { title: "Sector leadership", ids: ["BANK_N50", "REALTY_N50"], blurb: "The video: Bank Nifty has broken out of a five-year range against the Nifty, and Realty is breaking out too; it expects both to keep leading." },
+  { title: "Sector leadership", ids: ["BANK_N50", "REALTY_N50"], blurb: "The video: Bank Nifty has broken out of a five-year range against the Nifty. For Realty it says the index has broken out, while the ratio shows a symmetrical pattern. It expects both to keep leading." },
   { title: "Asset allocation", ids: ["EQ_GOLD", "GOLD_SILVER"], blurb: "The video: equity against gold is back in the zone that favours owning more equity and less gold; within precious metals, silver looks cheap against gold." },
 ];
 
