@@ -23,7 +23,7 @@ CACHE_KEY = "pf_fund_cache"
 RESULTS_KEY = "pf_result_cache"
 PE_CHECK = 10  # per cent: how far this method's P/E for today may sit from Screener's before the company is marked
 FRESH_DAYS = 2
-KEEP_QUARTERS = 5
+KEEP_QUARTERS = 7  # six are shown ("increase all durations to 6 Qtrs"); the one before them colours the first ROE / ROCE
 UA = {"User-Agent": "Mozilla/5.0"}
 _MONTHS = {m: i for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
 
@@ -54,9 +54,10 @@ def result_dates(symbol, session):
     return out
 
 
-def price_history(company_id, session):
-    """[(date, close)] for about 13 months, daily, from the company's Screener price chart (adjusted for splits and bonuses)."""
-    r = session.get(f"https://www.screener.in/api/company/{company_id}/chart/?q=Price&days=400", headers=UA, timeout=15)
+def price_history(company_id, session, days=400):
+    """[(date, close)] from the company's Screener price chart (adjusted for splits and bonuses): daily for about 13 months at days=400,
+    weekly when asked for longer."""
+    r = session.get(f"https://www.screener.in/api/company/{company_id}/chart/?q=Price&days={days}", headers=UA, timeout=15)
     if r.status_code == 429:
         raise RateLimited()
     if r.status_code != 200:
@@ -75,6 +76,32 @@ def close_after(prices, when):
             # a gap of more than ten days means the chart does not reach back to the results
             return (d, v) if (date.fromisoformat(d) - date.fromisoformat(day)).days <= 10 else None
     return None
+
+
+def nse_closes(symbol, since):
+    """[(date, raw close)] from the app's own NSE daily-file store, oldest first; [] when it has none."""
+    from _bhav import load_frame
+
+    conn = get_conn()
+    try:
+        df = load_frame(conn, since, symbols={symbol})
+    finally:
+        conn.close()
+    return [(d.date().isoformat(), float(c)) for d, c in zip(df["date"], df["c"]) if c == c] if len(df) else []
+
+
+def older_close(weekly, raw, when):
+    """For results older than the daily chart: that day's raw NSE close, put on the chart's split-adjusted basis using the first weekly chart
+    point from then on. Without NSE prices, the first weekly point after the results (up to 10 days on) is used and marked rough."""
+    hit = close_after(raw, when)
+    if hit:
+        by_day = dict(raw)
+        anchor = next(((d, v) for d, v in weekly if d >= hit[0] and by_day.get(d)), None)
+        if anchor:
+            factor = anchor[1] / by_day[anchor[0]]
+            return hit[0], round(hit[1] * (1 if abs(factor - 1) < 0.02 else factor), 2), False
+    hit = close_after(weekly, when)
+    return (hit[0], hit[1], True) if hit else None
 
 
 def trailing_eps(by_num, n):
@@ -98,10 +125,17 @@ def pe_on_results(symbol, company_id, by_num, labels, known, session):
         return known, f"NSE: {e}"
     wanted = [q for q in missing if q in dates]
     if wanted:
-        prices = price_history(company_id, session)
+        prices, weekly, raw = price_history(company_id, session), None, None
         for label in wanted:
             hit = close_after(prices, dates[label])
             eps, rough = trailing_eps(by_num, _qnum(label))
+            if not hit and eps is not None:
+                if weekly is None:
+                    weekly = price_history(company_id, session, days=700)
+                    raw = nse_closes(symbol, (date.fromisoformat(dates[min(wanted, key=_qnum)][:10]) - timedelta(days=5)).isoformat())
+                old = older_close(weekly, raw, dates[label])
+                if old:
+                    hit, rough = old[:2], rough or old[2]
             if hit and eps is not None:
                 known[label] = {"at": dates[label], "pe": round(hit[1] / eps, 1) if eps > 0 else None, "on": hit[0], "price": hit[1],
                                 "eps": round(eps, 2), "rough": rough}
@@ -346,7 +380,7 @@ def fetch_company(symbol, base_url, session, expected, known):
         if all(shown):
             basis = "standalone only"
         else:
-            mixed = any(table[k]["s"] for k in sorted(table, key=_qnum)[-9:])  # the quarters shown and the year-ago ones they are compared with
+            mixed = any(table[k]["s"] for k in sorted(table, key=_qnum)[-10:])  # the quarters shown and the year-ago ones they are compared with
     # such a page also leaves some header ratios blank; the plain page has them. NOT done for a properly consolidated company: there a
     # blank P/E means a consolidated loss, and a standalone figure would hide it.
     top_price = {"price": top.pop("price", None)}
@@ -359,7 +393,8 @@ def fetch_company(symbol, base_url, session, expected, known):
             if v is None and other[k] is not None:
                 top[k] = other[k]
                 from_alone.append(k)
-    known, nse_error = pe_on_results(symbol, company_id[0] if company_id else None, by_num, list(quarters), known, session)
+    shown_quarters = sorted(quarters, key=_qnum)[-(KEEP_QUARTERS - 1):]
+    known, nse_error = pe_on_results(symbol, company_id[0] if company_id else None, by_num, shown_quarters, known, session)
     for label, v in quarters.items():
         v["at_result"] = known.get(label)
     # today's P/E by the same method against Screener's own, as a check on it for this company
@@ -419,7 +454,7 @@ def build(budget_s=300, today=None):
 
         conn = get_conn()
         try:
-            df = load_frame(conn, (today - timedelta(days=420)).isoformat(), symbols={r["symbol"] for r in rows})
+            df = load_frame(conn, (today - timedelta(days=600)).isoformat(), symbols={r["symbol"] for r in rows})
         finally:
             conn.close()
         rows = check_prices(rows, {(s, d.date().isoformat()): c for s, d, c in zip(df["symbol"], df["date"], df["c"]) if c == c})

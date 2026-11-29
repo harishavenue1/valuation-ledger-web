@@ -6,7 +6,9 @@ import { ScreenerLoading } from "../components/ScreenerTable";
 
 // 2026-11-29 — "add one more tab for fundamentals of stocks held with sales growth, margins, eps growth for last 4 qtrs", then
 // "remove EPS growth (YoY) and replace it with ROE for same last 4 qtrs and also remove ROCE", then "have EPS as well along with ROCE
-// for the same qtrs", "add a PE over qtr for last 4 qtrs as on the results declared" and "add a scroll to view all, keep cols equidistant".
+// for the same qtrs", "add a PE over qtr for last 4 qtrs as on the results declared" and "add a scroll to view all, keep cols equidistant",
+// then "remove the ROE (Screener) column ... increase all durations to 6 Qtrs" and "a check box kind of filter so we can compare the
+// params side by side for all N qtrs".
 // Data: api/_pf_fundamentals.py (Screener quarterly results), updated only by Run now.
 
 type Growth = number | "turned" | "to loss" | "loss" | null;
@@ -46,11 +48,24 @@ function GrowthText({ g }: { g: Growth }) {
   return <span className={`${g > 0 ? "text-emerald-600" : g < 0 ? "text-red-600" : ""} ${g >= 20 ? "font-semibold" : ""}`}>{text}</span>;
 }
 
+// the column groups that can be ticked on and off; the choice is remembered in this browser only
+const PARAMS: [string, string][] = [["sales", "Sales growth"], ["margin", "Margin"], ["eps", "EPS"], ["pe", "P/E on result day"], ["roeq", "ROE"], ["roceq", "ROCE"]];
+const PARAMS_KEY = "pf-fundamentals-params";
+function savedParams(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(PARAMS_KEY) ?? "null");
+    if (Array.isArray(v)) {
+      const known = PARAMS.map(([k]) => k).filter((k) => v.includes(k));
+      if (known.length) return known;
+    }
+  } catch { /* storage blocked or unreadable: show everything */ }
+  return PARAMS.map(([k]) => k);
+}
+
 type Filter = "all" | "bothUp" | "epsUp" | "roeUp" | "roe15" | "weak" | "marginUp";
 
-const RATIOS: ["pe" | "roe", string, string][] = [
+const RATIOS: ["pe", string, string][] = [
   ["pe", "P/E (TTM)", "Screener's Stock P/E: price over the last twelve months' earnings"],
-  ["roe", "ROE (Screener)", "Screener's own headline ROE, from annual accounts"],
 ];
 
 export default function HoldingFundamentals({ holdings }: { holdings: Holding[] }) {
@@ -61,6 +76,14 @@ export default function HoldingFundamentals({ holdings }: { holdings: Holding[] 
   const [filter, setFilter] = useState<Filter>("all");
   const [find, setFind] = useState("");
   const [sort, setSort] = useState<{ k: string; dir: 1 | -1 }>({ k: "weight", dir: -1 });
+  const [picked, setPicked] = useState<string[]>(savedParams);
+  const pick = (next: string[]) => {
+    const ordered = PARAMS.map(([k]) => k).filter((k) => next.includes(k));
+    setPicked(ordered);
+    // a column that has just been hidden should not go on deciding the row order
+    if (sort.k.includes("|") && !ordered.includes(sort.k.split("|")[0])) setSort({ k: "weight", dir: -1 });
+    try { localStorage.setItem(PARAMS_KEY, JSON.stringify(ordered)); } catch { /* not remembered, still works */ }
+  };
   if (!ready) return <ScreenerLoading label="Fundamentals" />;
 
   const byHeld = new Map(holdings.map((h) => [h.symbol, h]));
@@ -75,7 +98,7 @@ export default function HoldingFundamentals({ holdings }: { holdings: Holding[] 
     return { ...c, name: bundle.stocks[c.symbol]?.name ?? h.name ?? c.symbol, weight: h.pct_of_portfolio ?? 0, now, prev, returnOff };
   });
   const newest = all.reduce((m, c) => Math.max(m, qNum(c.latest)), 0);
-  const cols = newest ? [9, 6, 3, 0].map((back) => qLabel(newest - back)) : [];
+  const cols = newest ? [15, 12, 9, 6, 3, 0].map((back) => qLabel(newest - back)) : [];
 
   const test: Record<Filter, (c: (typeof all)[number]) => boolean> = {
     all: () => true,
@@ -89,7 +112,7 @@ export default function HoldingFundamentals({ holdings }: { holdings: Holding[] 
   const sortValue = (c: (typeof all)[number]): number | string | null => {
     if (sort.k === "weight") return c.weight;
     if (sort.k === "name") return c.name.toLowerCase();
-    if (sort.k === "pe" || sort.k === "roe") return c[sort.k] ?? null;
+    if (sort.k === "pe") return c.pe ?? null;
     const [metric, label] = sort.k.split("|");
     const q = c.q[label];
     if (!q) return null;
@@ -123,10 +146,10 @@ export default function HoldingFundamentals({ holdings }: { holdings: Holding[] 
     </th>
   );
   const edge = "border-l border-slate-200";
-  const GROUPS: [string, string][] = [
+  const GROUPS: [string, string][] = ([
     ["sales", "Sales growth (YoY)"], ["margin", margin === "opm" ? "Operating margin" : "Net margin"], ["eps", "EPS ₹"],
     ["pe", "P/E on result day"], ["roeq", "ROE, 12 months"], ["roceq", "ROCE, 12 months"],
-  ];
+  ] as [string, string][]).filter(([k]) => picked.includes(k));
 
   // one figure cell for a company and quarter, by column group
   const cell = (group: string, c: (typeof shown)[number], label: string, i: number) => {
@@ -181,7 +204,7 @@ export default function HoldingFundamentals({ holdings }: { holdings: Holding[] 
       <details className="text-xs text-slate-500 mb-2">
         <summary className="cursor-pointer">How these are worked out, and what the marks mean</summary>
         <ul className="mt-1 list-disc pl-5 space-y-0.5">
-          <li><b>P/E (TTM)</b> and <b>ROE (Screener)</b> are the figures at the top of the company's Screener page on the day last read (<b>S</b> = from the standalone page).</li>
+          <li><b>P/E (TTM)</b> is the figure at the top of the company's Screener page on the day last read (<b>S</b> = from the standalone page).</li>
           <li><b>Sales growth</b>, margin and <b>EPS</b> are Screener's quarterly results. Sales growth is against the same quarter a year earlier; margin and EPS colours show the change over that year (hover for the numbers).</li>
           <li><b>P/E on result day</b> is calculated here: the first close after the quarter's results were published (date from NSE) ÷ EPS of the 12 months including that quarter. For today's price this method is typically within about 1% of Screener's P/E, but not for every company.</li>
           <li><b>Quarterly ROE and ROCE</b> are calculated here, since Screener publishes neither: 12 months' net profit ÷ average equity, and 12 months' profit before interest and tax ÷ average equity plus borrowings. Screener shows balance sheets only for March year ends and the latest half-year, so other dates are estimated between them. Colour shows the change from the quarter before. No ROCE for banks and lenders.</li>
@@ -211,7 +234,20 @@ export default function HoldingFundamentals({ holdings }: { holdings: Holding[] 
         <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search name or symbol" className="border border-slate-300 rounded px-2 py-0.5 bg-white w-48" />
         <span className="text-slate-500">{shown.length} of {all.length} shown</span>
       </div>
-      <div className="fund-scroll overflow-auto max-h-[max(22rem,calc(100vh-20rem))] rounded-lg border border-slate-200 bg-white [--co:150px] sm:[--co:230px]">
+      <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-2 text-xs text-slate-700">
+        <legend className="sr-only">Figures to compare</legend>
+        <span className="text-slate-500">Compare:</span>
+        {PARAMS.map(([k, label]) => (
+          <label key={k} className="flex items-center gap-1 cursor-pointer select-none">
+            <input type="checkbox" className="accent-indigo-600" checked={picked.includes(k)} onChange={(e) => pick(e.target.checked ? [...picked, k] : picked.filter((x) => x !== k))} />
+            {label}
+          </label>
+        ))}
+        <button className="text-indigo-700 hover:underline disabled:opacity-40 disabled:no-underline" disabled={picked.length === PARAMS.length} onClick={() => pick(PARAMS.map(([k]) => k))}>Tick all</button>
+        <button className="text-indigo-700 hover:underline disabled:opacity-40 disabled:no-underline" disabled={!picked.length} onClick={() => pick([])}>Clear</button>
+        {!picked.length && <span className="text-amber-600">Tick a box to show its quarters.</span>}
+      </fieldset>
+      <div className="fund-scroll overflow-auto max-h-[max(22rem,calc(100vh-22rem))] rounded-lg border border-slate-200 bg-white [--co:150px] sm:[--co:230px]">
         <table className="table-fixed text-[13px]" style={{ width: `calc(var(--co) + ${(1 + RATIOS.length + GROUPS.length * cols.length) * COL}px)` }}>
           <colgroup>
             <col style={{ width: "var(--co)" }} />
@@ -255,9 +291,9 @@ export default function HoldingFundamentals({ holdings }: { holdings: Holding[] 
                   const v = c[k], alone = c.from_standalone?.includes(k);
                   return (
                     <td key={k} className="px-1 text-center tabular-nums whitespace-nowrap">
-                      {v == null ? <None why={k === "pe" ? "Screener shows no P/E (usually a loss over the last twelve months)" : "Screener shows no figure"} />
+                      {v == null ? <None why="Screener shows no P/E (usually a loss over the last twelve months)" />
                         : <span title={alone ? "From Screener's standalone page: the consolidated page shows none" : undefined}>
-                          {k === "pe" ? v.toLocaleString("en-IN", { maximumFractionDigits: 1, minimumFractionDigits: 1 }) : `${Math.round(v)}%`}{alone && <span className="text-[10px] text-slate-400"> S</span>}
+                          {v.toLocaleString("en-IN", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}{alone && <span className="text-[10px] text-slate-400"> S</span>}
                         </span>}
                     </td>
                   );
