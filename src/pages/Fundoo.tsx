@@ -150,6 +150,7 @@ function HighYield({ mine, save, held }: { mine: Record<string, { g: number; at:
         <span>{entry?.as_of ? <>Last updated <b className="text-slate-700">{day(entry.as_of)}</b>; prices are from that day.</> : "Not updated yet."}</span>
         <RunButton screener="highYield" />
         <span>Updates only when you press it (about 3 to 4 minutes).</span>
+        {entry?.list_saved && <span className="text-amber-600">Companies re-checked on Screener, but the candidate list is the one saved on {day(entry.list_date)} (TradingView refuses this server): new high-yield names need an update from your Mac.</span>}
         {entry?.waiting > 0 && <span className="text-amber-600">{entry.waiting} companies still to be checked: press Run now again.</span>}
       </div>
       <p className="text-xs text-slate-500 mb-2">
