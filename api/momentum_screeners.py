@@ -3270,62 +3270,10 @@ def _rfx_mcx_rows():
         return {}
 
 
-# 2026-11-29 ("ratios can be added as part of Currency & Indices section"; concept: Aniketh Dsouza, youtube QXICPcTJUnU) — gold against an index. Ratio = rupee price of a gram of gold (x1.1, as in
-# the video's TradingView formula TVC:GOLD*FX_IDC:USDINR*1.1/31.1/NSE:NIFTY) divided by the index level; for US indices the rupee cancels. HIGH against its own history = gold expensive versus the
-# index. (index label, TradingView symbol of the index, True when the index is in USD)
-RFX_RATIOS = [
-    ("Nifty 50", "NSE:NIFTY", False), ("Nifty 500", "NSE:CNX500", False), ("Nifty MidSmallcap 400", "NSE:NIFTYMIDSML400", False),
-    ("Nifty Smallcap 250", "NSE:NIFTYSMLCAP250", False), ("Nifty Microcap 250", "NSE:NIFTY_MICROCAP250", False),
-    ("S&P 500", "SP:SPX", True), ("Nasdaq Composite", "NASDAQ:IXIC", True),
-]
-
-
-def _rfx_ratio_rows(index_closes):
-    """Gold / index rows from {index label: daily Close series}. Gold = COMEX front-month in USD (Yahoo GC=F) x USDINR, carried onto the index's own trading days. Only closes exist for a ratio,
-    so O=H=L=C: the EMAs, ATH and 52-week high are on ratio CLOSES. `pctile` = share of days in the window with a lower ratio than the latest."""
-    gold, fx = _gxc_fetch_history("GC=F", period="5y"), _gxc_fetch_history("USDINR=X", period="5y")
-    if gold is None or fx is None or gold.empty or fx.empty:
-        return []
-
-    def daily(s):
-        s = s.dropna()
-        s.index = pd.to_datetime([d.date() for d in s.index])
-        return s[~s.index.duplicated(keep="last")].sort_index()
-
-    g, f = daily(gold["Close"]), daily(fx["Close"])
-    med = f.rolling(21, center=True, min_periods=5).median()
-    f = f[(f / med - 1).abs() < 0.08]  # drop Yahoo's occasional bad FX print
-    out = []
-    for label, tv_index, usd in RFX_RATIOS:
-        s = index_closes.get(label)
-        if s is None or len(s) < 60:
-            continue
-        s = daily(s)
-        num = g if usd else (g.reindex(g.index.union(f.index)).ffill() * f.reindex(g.index.union(f.index)).ffill()).dropna()
-        ratio = (num.reindex(num.index.union(s.index)).ffill().reindex(s.index) * 1.1 / 31.1 / s).dropna()
-        if len(ratio) < 60:
-            continue
-        df = pd.DataFrame({k: ratio for k in ("Open", "High", "Low", "Close")})
-        formula = f"TVC:GOLD*1.1/31.1/{tv_index}" if usd else f"TVC:GOLD*FX_IDC:USDINR*1.1/31.1/{tv_index}"
-        row = _rfx_row(f"Gold / {label}", f"RATIO:{label}", "ratio", formula, df)
-        if row is None:
-            continue
-        cur = float(ratio.iloc[-1])
-        row["level"] = round(cur, 5 if cur < 0.1 else 3)
-        row["pctile"] = round(float((ratio < cur).mean() * 100))
-        row["pctile_years"] = round((ratio.index[-1] - ratio.index[0]).days / 365.25, 1)
-        out.append(row)
-    return out
-
-
 def _run_rates_fx(symbols, name_map, sector_map):
     rows, skipped = [], []
-    closes = {}  # index label -> daily Close, for the gold ratios
     for name, ticker, tv, kind in RFX_UNIVERSE:
-        hist = _gxc_fetch_history(ticker, period="5y")
-        if kind == "index" and hist is not None:
-            closes[name] = hist["Close"]
-        row = _rfx_row(name, ticker, kind, tv, hist)
+        row = _rfx_row(name, ticker, kind, tv, _gxc_fetch_history(ticker, period="5y"))
         if row is None:
             skipped.append(name)
         else:
@@ -3346,21 +3294,11 @@ def _run_rates_fx(symbols, name_map, sector_map):
     except Exception:
         days = {}
     for offset, (name, csv_name, tv, symbol) in enumerate(RFX_NSE_INDICES):
-        frame = _rfx_with_live_bar(_rfx_nse_frame(days, csv_name), csv_name)
-        if frame is not None:
-            closes[name] = frame["Close"]
-        row = _rfx_row(name, symbol, "index", tv, frame)
+        row = _rfx_row(name, symbol, "index", tv, _rfx_with_live_bar(_rfx_nse_frame(days, csv_name), csv_name))
         if row is None:
             skipped.append(name)
         else:
             rows.insert(first_index + offset, row)
-    try:
-        n50 = _gxc_fetch_history("^NSEI", period="5y")  # Nifty 50 is not one of the NSE-file rows above; needed only for its ratio
-        if n50 is not None:
-            closes["Nifty 50"] = n50["Close"]
-        rows.extend(_rfx_ratio_rows(closes))
-    except Exception as e:  # the ratios must never block the currency table
-        skipped.append(f"gold ratios: {str(e)[:80]}")
     for i, r in enumerate(rows, 1):
         r["rank"] = i
     return {"label": "Currency & indices", "push_rows": rows, "scanned": len(rows), "skipped": len(skipped)}, None
@@ -3385,6 +3323,16 @@ def _run_bhav_store(symbols, name_map, sector_map):
     # cron; a sliced universe is not the whole 750, so no deep history then)
     rows = run_store(deep_symbols=set(symbols) if len(symbols) >= 500 else None)
     return {"label": "Bhavcopy store", "push_rows": rows, "scanned": len(rows), "skipped": 0}, None
+
+
+def _run_ratio_board(symbols, name_map, sector_map):
+    """The Ratios page: index / Nifty 50, equity / gold, gold / silver, and index P/E and P/B vs their medians (api/_ratios.py)."""
+    from _ratios import build
+
+    blocks, extra = build()
+    if not blocks:
+        return None, "no ratio history yet"
+    return {"label": "Ratios", "push_rows": blocks, "scanned": len(blocks), "skipped": 0, "as_of": (extra.get("history") or {}).get("last"), "extra": extra}, None
 
 
 def _run_bhav_technicals(symbols, name_map, sector_map):
@@ -7210,7 +7158,7 @@ TECHNICAL_BATCH_WEEKLY = [
 # As separate crons (13:30 store, 13:50 publish, 13:58-14:05 scans/patterns) nothing guaranteed that order — a late or
 # skipped store run meant the publish/scans re-ran on yesterday's data, and a publish after the patterns wiped them.
 # main (2026-11-22, one-page plan): only the day's NSE file and the single NSE-750 table (Chartist RS page). The rest of the old chain is paused; see paused_crons.json / git history.
-BHAV_DAILY = ["bhavStore", "chartistRs"]
+BHAV_DAILY = ["bhavStore", "chartistRs", "ratioBoard"]
 
 TECHNICAL_BATCHES = {
     "technicalBatchDaily": TECHNICAL_BATCH_DAILY,
@@ -7244,6 +7192,7 @@ SCREENER_RUNNERS = {
     "globalCurrencies": _run_global_currencies,
     "ratesFx": _run_rates_fx,
     "bhavStore": _run_bhav_store,
+    "ratioBoard": _run_ratio_board,
     "bhavTechnicals": _run_bhav_technicals,
     "weeklyPatterns": _run_weekly_patterns,
     "businessRadar": _run_business_radar,
