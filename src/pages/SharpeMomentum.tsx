@@ -363,7 +363,7 @@ function HeldOnDay() {
           </thead>
           <tbody>{rows.map((p) => (
             <tr key={p.symbol} className="border-t border-slate-100 h-7 text-center">
-              <td className="font-medium text-slate-700">{p.symbol}</td><td className="text-slate-500">{day(p.entry_date!)}</td><td className="tabular-nums text-slate-500">{p.holding_days}</td>
+              <td className="font-medium"><a href={`https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(p.symbol)}`} target="_blank" rel="noreferrer" className="text-indigo-700 hover:underline" title={`${p.name}: open the chart on TradingView`}>{p.symbol} ↗</a></td><td className="text-slate-500">{day(p.entry_date!)}</td><td className="tabular-nums text-slate-500">{p.holding_days}</td>
               <td className="tabular-nums text-slate-500">{inr(p.buy_value)}</td><td className="tabular-nums text-slate-500">{inr(p.unrealized_value)}</td>
               <td className={`tabular-nums ${p.pnl_pct >= 0 ? "text-emerald-600" : "text-red-600"}`}>{pctText(p.pnl_pct, 0)}</td><td className="tabular-nums">{p.weight_pct.toFixed(1)}%</td>
             </tr>))}
