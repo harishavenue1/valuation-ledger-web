@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useData, useScreeners } from "../App";
 import RunButton from "../components/RunButton";
 import { ScreenerLoading } from "../components/ScreenerTable";
 import { BLUE, Chart, Legend, ORANGE, Stat, ts } from "./Ratios";
 import backtest from "../data/sharpeMomentumBacktest.json";
-import ledger from "../data/sharpeLedger.json";
-import { api } from "../lib/api";
+import RebalanceLog from "./SharpeRebalanceLog";
 
 // 2026-12-05 — "can we build this backtest strategy with details in our app" (Momo India Screener, public backtest #1, "Sharpe 12 Month Top 500
 // Universe"). Today's ranking is computed here from the stored NSE files by the strategy's rules (api/_sharpe_momentum.py, updated by Run now only);
@@ -240,7 +239,7 @@ function Rules({ entry }: { entry: any }) {
       <div className="rounded-lg border border-slate-200 bg-white p-3 mt-3 text-xs text-slate-600 space-y-1.5">
         <div className="text-sm font-semibold text-slate-800">What this page does, and does not</div>
         <p>It applies these rules to today's prices from this app's own stored NSE files. It does <b>not</b> re-run the {day(s.start_date)} to {day(backtest.metrics.end_date)} backtest: the app's price store starts in mid-2021, and it has no record of which stocks were in the Nifty 500 on each past date.</p>
-        <p>The published results on the next tab are Momo India's own and could not be checked here: their daily value line and trade list are download-only for the account that ran the test.</p>
+        <p>The published results on the next tab are Momo India's own and could not be re-run here: their daily value line is a download for the account that ran the test. Their trade log is public, and the Rebalance log tab shows it in full.</p>
         {entry?.as_of && <p>This ranking uses {entry.universe} Nifty 500 stocks with prices to {day(entry.as_of)}. A stock with under a year of prices cannot be ranked yet.</p>}
       </div>
     </div>
@@ -354,7 +353,7 @@ function HeldOnDay() {
         <div className="text-sm font-semibold text-slate-800">What the backtest held on {day(backtest.source.data_through)}</div>
         <span className="text-[11px] text-slate-500">{pos.length} stocks, cost {inr(totalCost)}, now {inr(totalNow)} ({pctText((totalNow / totalCost - 1) * 100, 0)})</span>
       </div>
-      <p className="text-[11px] text-slate-500 mb-2">Click a heading to sort. Each buy happens on a monthly decision day. A stock bought earlier carries a larger weight when it has risen, because nothing is trimmed. Cost is the amount paid; the page does not carry share counts or prices from their trade list.</p>
+      <p className="text-[11px] text-slate-500 mb-2">Click a heading to sort. Each buy happens on a monthly decision day. A stock bought earlier carries a larger weight when it has risen, because nothing is trimmed. Cost is the amount paid; share counts and prices for every trade are in the Rebalance log tab.</p>
       <div className="overflow-x-auto">
         <table className="w-full table-fixed text-xs min-w-[40rem]">
           <thead className="text-slate-500">
@@ -369,97 +368,6 @@ function HeldOnDay() {
               <td className="font-medium"><a href={`https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(p.symbol)}`} target="_blank" rel="noreferrer" className="text-indigo-700 hover:underline" title={`${p.name}: open the chart on TradingView`}>{p.symbol} ↗</a></td><td className="text-slate-500">{day(p.entry_date!)}</td><td className="tabular-nums text-slate-500">{p.holding_days}</td>
               <td className="tabular-nums text-slate-500">{inr(p.buy_value)}</td><td className="tabular-nums text-slate-500">{inr(p.unrealized_value)}</td>
               <td className={`tabular-nums ${p.pnl_pct >= 0 ? "text-emerald-600" : "text-red-600"}`}>{pctText(p.pnl_pct, 0)}</td><td className="tabular-nums">{p.weight_pct.toFixed(1)}%</td>
-            </tr>))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-// ── Rebalance log ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-// What our reading of the rules would have bought and sold on each monthly decision day (src/data/sharpeLedger.json, built by scripts/build_sharpe_ledger.py
-// on a weekend, never scheduled), next to Momo's real buys that day (only the stocks they still hold are known) and a place for the trades that really
-// happened, saved in the database so the December 2026 row (and every later one) can be filled in when the data is there.
-type Act = { bought: string; sold: string; note: string; at?: string };
-type Lg = { symbol: string; rank: number | null; why?: string; sharpe?: number; ret_1y?: number };
-const tv = (sym: string) => `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(sym)}`;
-const Sym = ({ s, rank, mark }: { s: string; rank?: number | null; mark?: boolean }) => (
-  <a href={tv(s)} target="_blank" rel="noreferrer" className={`inline-block mr-2 hover:underline ${mark ? "text-emerald-700 font-semibold" : "text-indigo-700"}`} title={mark ? "Momo bought it too that day" : undefined}>{s}{rank ? <span className="text-slate-400"> #{rank}</span> : null}{mark ? " ✓" : ""}</a>
-);
-
-function ActualCell({ date, saved, onSaved }: { date: string; saved?: Act; onSaved: (d: Record<string, Act>) => void }) {
-  const [v, setV] = useState<Act>({ bought: saved?.bought ?? "", sold: saved?.sold ?? "", note: saved?.note ?? "" });
-  const [state, setState] = useState<"" | "saving" | "saved" | "error">("");
-  useEffect(() => setV({ bought: saved?.bought ?? "", sold: saved?.sold ?? "", note: saved?.note ?? "" }), [saved?.bought, saved?.sold, saved?.note]);
-  const save = () => {
-    if (v.bought === (saved?.bought ?? "") && v.sold === (saved?.sold ?? "") && v.note === (saved?.note ?? "")) return;
-    setState("saving");
-    api.saveSharpeActual(date, v).then((r) => { onSaved(r.days); setState("saved"); }).catch(() => setState("error"));
-  };
-  const f = (k: "bought" | "sold" | "note", ph: string) => (
-    <input value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} onBlur={save} placeholder={ph} aria-label={`${ph} on ${date}`} maxLength={600}
-      className="w-full text-xs border border-slate-200 rounded px-1 py-0.5 mb-0.5 bg-white" />
-  );
-  return (
-    <div>
-      {f("bought", "Bought")}{f("sold", "Sold")}{f("note", "Note")}
-      <div className="text-[10px] h-3 text-slate-400">{state === "saving" ? "saving…" : state === "saved" ? "saved" : state === "error" ? <span className="text-red-600">not saved</span> : saved?.at ? `saved ${saved.at}` : ""}</div>
-    </div>
-  );
-}
-
-function RebalanceLog() {
-  const [actual, setActual] = useState<Record<string, Act>>({});
-  const [err, setErr] = useState(false);
-  useEffect(() => { api.getSharpeActual().then((r) => setActual(r.days ?? {})).catch(() => setErr(true)); }, []);
-  const rows = useMemo(() => [...ledger.rows].reverse() as any[], []);
-  const dec = ledger.december_2026 as any;
-  const symList = (l: Lg[], bt: string[] = [], showWhy = false) => l.length ? l.map((x) => (
-    <span key={x.symbol}><Sym s={x.symbol} rank={x.rank} mark={bt.includes(x.symbol)} />{showWhy && x.why && !/^rank/.test(x.why) ? <span className="text-slate-400 mr-2">({x.why})</span> : null}</span>
-  )) : <span className="text-slate-400">none</span>;
-  const block = (title: string, d: any) => (
-    <div className="rounded border border-slate-200 p-2 min-w-0">
-      <div className="text-xs font-semibold text-slate-800 mb-1">{title}: {day(d.as_of)} <span className="font-normal text-slate-500">({d.eligible} stocks qualify)</span></div>
-      <div className="text-xs text-slate-600 space-y-1">
-        <div><b className="text-slate-700">Keep</b> {d.keep} of the 30 held</div>
-        <div><b className="text-slate-700">Sell</b> {d.sell.length ? d.sell.map((x: Lg) => <span key={x.symbol}><Sym s={x.symbol} rank={x.rank} /><span className="text-slate-400 mr-2">({x.why})</span></span>) : <span className="text-slate-400">none</span>}</div>
-        <div><b className="text-slate-700">Buy into {d.sell.length} empty {d.sell.length === 1 ? "slot" : "slots"}</b> {d.buy.length ? d.buy.map((x: Lg) => <Sym key={x.symbol} s={x.symbol} rank={x.rank} />) : <span className="text-slate-400">none</span>}</div>
-        <div><b className="text-slate-700">Next in line</b> {d.top30_not_held.map((x: Lg) => <Sym key={x.symbol} s={x.symbol} rank={x.rank} />)}</div>
-        <div><b className="text-slate-700">Held, outside the top 30</b> {d.held_outside_top30.map((x: Lg) => <Sym key={x.symbol} s={x.symbol} rank={x.rank} />)}</div>
-      </div>
-    </div>
-  );
-  return (
-    <div>
-      <p className="text-xs text-slate-500 mb-3">
-        What the rules would have done on each monthly decision day (the first trading day of the month; the buy is filled the next trading day), from your own stored prices, and a place to record what really happened.
-        Built {day(ledger.built)}; update it on a weekend with <code>scripts/build_sharpe_ledger.py</code>. Nothing here is scheduled.
-      </p>
-      <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 mb-3 text-xs text-slate-700 space-y-1">
-        <div className="text-sm font-semibold text-slate-800">Assumptions</div>
-        <p>The list is today's Nifty 500 for every past date, so stocks that have since dropped out are missing. Each month starts from the holdings this log reached the month before (its own path), not Momo's, so a past row will not match Momo's trades; the stocks Momo still holds and bought that day are marked ✓.</p>
-        <p>A holding is sold when it ranks below {ledger.worst_rank} or fails a filter; the best-ranked stocks not held fill the empty slots up to {ledger.target}. The first row, {day(ledger.rows[0].decision)}, is the earliest date with a full year of stored prices. Before Sept 2024 an all-time high set before July 2021 can be missed for some stocks, which lets a few extra stocks qualify. Your stored prices are adjusted for splits and bonuses, so prices are left out.</p>
-      </div>
-      <div className="rounded-lg border border-indigo-300 bg-white p-3 mb-3">
-        <div className="text-sm font-semibold text-slate-800 mb-1">December 2026: decision {day(dec.decision)}, fill {day(dec.fill)}, against Momo's 30 holdings</div>
-        <p className="text-xs text-slate-500 mb-2">Momo's holdings on 3 Dec show no December buys. The log below starts from its own path; this box starts from Momo's real 30 stocks. JB Chemicals is not in today's Nifty 500 list and the store has no recent prices for it, so it cannot be scored.</p>
-        <div className="grid gap-2 lg:grid-cols-2 mb-2">{block("On the decision day", dec.on_decision_day)}{block("On the latest day", dec.on_3_dec)}</div>
-        <div className="max-w-xl"><div className="text-xs font-semibold text-slate-700 mb-1">What actually happened in December (fill in)</div>
-          <ActualCell date={dec.decision} saved={actual[dec.decision]} onSaved={setActual} /></div>
-      </div>
-      {err && <p className="text-xs text-red-600 mb-2">The saved trades could not be loaded.</p>}
-      <div className="overflow-x-auto">
-        <table className="w-full table-fixed text-xs min-w-[56rem] bg-white rounded-lg border border-slate-200">
-          <thead className="text-slate-500"><tr>{["Decision day", "Qualifying stocks", "Our rules bought", "Our rules sold", "Momo bought (still held)", "What actually happened"].map((h) => <th key={h} className="font-semibold text-left p-2">{h}</th>)}</tr></thead>
-          <tbody>{rows.map((r) => (
-            <tr key={r.decision} className="border-t border-slate-100 align-top">
-              <td className="p-2"><div className="font-medium text-slate-800">{day(r.decision)}</div><div className="text-slate-400">fill {r.fill ? day(r.fill) : "next trading day"}</div></td>
-              <td className="p-2 tabular-nums text-slate-600">{r.eligible}{r.cash_slots ? <div className="text-slate-400">{r.cash_slots} slots in cash</div> : null}<div className="text-slate-400">{r.kept} kept</div></td>
-              <td className="p-2">{symList(r.buys, r.backtest_buys)}</td>
-              <td className="p-2">{symList(r.sells, [], true)}</td>
-              <td className="p-2">{r.backtest_buys.length ? r.backtest_buys.map((s: string) => <Sym key={s} s={s} />) : <span className="text-slate-400">none known</span>}</td>
-              <td className="p-2"><ActualCell date={r.decision} saved={actual[r.decision]} onSaved={setActual} /></td>
             </tr>))}
           </tbody>
         </table>
