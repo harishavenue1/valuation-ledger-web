@@ -325,19 +325,63 @@ function Results() {
         {trades(backtest.top_winners, "Biggest winners (net profit)")}
         {trades(backtest.top_losers, "Biggest losers (net loss)")}
       </div>
-      <div className="rounded-lg border border-slate-200 bg-white p-3">
-        <div className="text-sm font-semibold text-slate-800 mb-1">What the backtest held on {day(backtest.source.data_through)}</div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs min-w-[34rem]">
-            <thead className="text-slate-500"><tr><th className="text-left font-semibold">Stock</th><th className="font-semibold">Bought</th><th className="font-semibold">Days held</th><th className="text-right font-semibold">Return</th><th className="text-right font-semibold">Weight</th></tr></thead>
-            <tbody>{backtest.open_positions.map((p) => (
-              <tr key={p.symbol} className="border-t border-slate-100 h-7">
-                <td className="font-medium text-slate-700">{p.symbol}</td><td className="text-center text-slate-500">{day(p.entry_date!)}</td><td className="text-center tabular-nums text-slate-500">{p.holding_days}</td>
-                <td className={`text-right tabular-nums ${p.pnl_pct >= 0 ? "text-emerald-600" : "text-red-600"}`}>{pctText(p.pnl_pct, 0)}</td><td className="text-right tabular-nums">{p.weight_pct.toFixed(1)}%</td>
-              </tr>))}
-            </tbody>
-          </table>
-        </div>
+      <HeldOnDay />
+    </div>
+  );
+}
+
+// The backtest's 30 open positions, grouped by the day each was bought (monthly decision days), newest first; or one flat list by weight.
+function HeldOnDay() {
+  const [by, setBy] = useState<"date" | "weight">("date");
+  const pos = backtest.open_positions;
+  const groups = useMemo(() => {
+    const m = new Map<string, typeof pos>();
+    for (const p of pos) { const k = p.entry_date!.slice(0, 10); m.set(k, [...(m.get(k) ?? []), p]); }
+    return [...m.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([d, rows]) => {
+      const cost = rows.reduce((t, r) => t + r.buy_value, 0), now = rows.reduce((t, r) => t + r.unrealized_value, 0);
+      return { d, rows: [...rows].sort((a, b) => b.weight_pct - a.weight_pct), cost, now, weight: rows.reduce((t, r) => t + r.weight_pct, 0) };
+    });
+  }, [pos]);
+  const totalCost = pos.reduce((t, r) => t + r.buy_value, 0), totalNow = pos.reduce((t, r) => t + r.unrealized_value, 0);
+  const head = (
+    <thead className="text-slate-500"><tr><th className="text-left font-semibold">Stock</th><th className="font-semibold">Bought</th><th className="font-semibold">Days held</th><th className="text-right font-semibold">Cost</th><th className="text-right font-semibold">Now</th><th className="text-right font-semibold">Return</th><th className="text-right font-semibold">Weight</th></tr></thead>
+  );
+  const row = (p: (typeof pos)[number]) => (
+    <tr key={p.symbol} className="border-t border-slate-100 h-7">
+      <td className="font-medium text-slate-700">{p.symbol}</td><td className="text-center text-slate-500">{day(p.entry_date!)}</td><td className="text-center tabular-nums text-slate-500">{p.holding_days}</td>
+      <td className="text-right tabular-nums text-slate-500">{inr(p.buy_value)}</td><td className="text-right tabular-nums text-slate-500">{inr(p.unrealized_value)}</td>
+      <td className={`text-right tabular-nums ${p.pnl_pct >= 0 ? "text-emerald-600" : "text-red-600"}`}>{pctText(p.pnl_pct, 0)}</td><td className="text-right tabular-nums">{p.weight_pct.toFixed(1)}%</td>
+    </tr>
+  );
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white p-3">
+      <div className="flex flex-wrap items-baseline gap-2 mb-1">
+        <div className="text-sm font-semibold text-slate-800">What the backtest held on {day(backtest.source.data_through)}</div>
+        <span className="text-[11px] text-slate-500">{pos.length} stocks, cost {inr(totalCost)}, now {inr(totalNow)} ({pctText((totalNow / totalCost - 1) * 100, 0)})</span>
+        <span className="ml-auto flex gap-1">
+          {([["date", "By buy date"], ["weight", "By weight"]] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setBy(k)} className={`px-2 py-0.5 text-xs rounded border ${by === k ? "border-indigo-600 text-indigo-600 font-semibold" : "border-slate-300 text-slate-500"}`}>{l}</button>
+          ))}
+        </span>
+      </div>
+      <p className="text-[11px] text-slate-500 mb-2">Each buy happens on a monthly decision day. A stock bought earlier carries a larger weight when it has risen, because nothing is trimmed. Cost is the amount paid; the page does not carry share counts or prices from their trade list.</p>
+      <div className="overflow-x-auto">
+        {by === "weight" ? (
+          <table className="w-full text-xs min-w-[40rem]">{head}<tbody>{[...pos].sort((a, b) => b.weight_pct - a.weight_pct).map(row)}</tbody></table>
+        ) : (
+          groups.map((g) => (
+            <div key={g.d} className="mb-3">
+              <div className="flex flex-wrap items-baseline gap-x-3 text-xs bg-slate-50 px-1 py-1 rounded">
+                <b className="text-slate-800">{day(g.d)}</b>
+                <span className="text-slate-500">{g.rows.length} {g.rows.length === 1 ? "stock" : "stocks"} bought</span>
+                <span className="text-slate-500">cost {inr(g.cost)} &rarr; now {inr(g.now)}</span>
+                <span className={`tabular-nums ${g.now >= g.cost ? "text-emerald-600" : "text-red-600"}`}>{pctText((g.now / g.cost - 1) * 100, 0)}</span>
+                <span className="text-slate-500">{g.weight.toFixed(1)}% of the portfolio</span>
+              </div>
+              <table className="w-full text-xs min-w-[40rem]">{head}<tbody>{g.rows.map(row)}</tbody></table>
+            </div>
+          ))
+        )}
       </div>
     </div>
   );
