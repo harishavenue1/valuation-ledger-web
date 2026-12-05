@@ -216,6 +216,9 @@ class handler(BaseHTTPRequestHandler):
             if parse_qs(urlparse(self.path).query).get("fundoo"):  # the Fundoo page's saved growth estimates
                 send_json(self, 200, get_meta(conn, "fundoo", {"growth": {}}))
                 return
+            if parse_qs(urlparse(self.path).query).get("sharpe_actual"):  # Sharpe Momentum "Rebalance log": what was really bought/sold on each decision day
+                send_json(self, 200, get_meta(conn, "sharpe_actual", {"days": {}}))
+                return
             send_json(self, 200, get_meta(conn, "watchlist", {"tickers": []}))
         finally:
             conn.close()
@@ -241,6 +244,27 @@ class handler(BaseHTTPRequestHandler):
                     else:
                         doc["growth"][k] = {"g": float(v), "at": _d.today().isoformat()}
                 set_meta(conn, "fundoo", doc)
+                send_json(self, 200, doc)
+            finally:
+                conn.close()
+            return
+        if action == "sharpe_actual":  # {"action": "sharpe_actual", "date": "YYYY-MM-DD", "bought": str, "sold": str, "note": str}: all three empty removes the day
+            import re as _re
+            d = body.get("date")
+            vals = {k: body.get(k, "") for k in ("bought", "sold", "note")}
+            if not (isinstance(d, str) and _re.fullmatch(r"\d{4}-\d{2}-\d{2}", d)) or not all(isinstance(v, str) and len(v) <= 600 for v in vals.values()):
+                send_json(self, 400, {"error": "date must be YYYY-MM-DD; bought, sold and note must be text of at most 600 characters"})
+                return
+            conn = get_conn()
+            try:
+                from datetime import date as _d
+                doc = get_meta(conn, "sharpe_actual", {"days": {}})
+                vals = {k: v.strip() for k, v in vals.items()}
+                if any(vals.values()):
+                    doc["days"][d] = {**vals, "at": _d.today().isoformat()}
+                else:
+                    doc["days"].pop(d, None)
+                set_meta(conn, "sharpe_actual", doc)
                 send_json(self, 200, doc)
             finally:
                 conn.close()

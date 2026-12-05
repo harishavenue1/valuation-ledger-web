@@ -349,6 +349,10 @@ export const api = {
   getFundoo: (): Promise<{ growth: Record<string, { g: number; at: string }> }> => req("/api/watchlist?fundoo=1"),
   saveFundoo: (growth: Record<string, number | null>): Promise<{ growth: Record<string, { g: number; at: string }> }> =>
     req("/api/watchlist", { method: "POST", body: JSON.stringify({ action: "fundoo", growth }) }),
+  // Sharpe Momentum "Rebalance log": the trades the user really made (or Momo's) on each monthly decision day
+  getSharpeActual: (): Promise<{ days: Record<string, { bought: string; sold: string; note: string; at: string }> }> => req("/api/watchlist?sharpe_actual=1"),
+  saveSharpeActual: (date: string, v: { bought: string; sold: string; note: string }): Promise<{ days: Record<string, { bought: string; sold: string; note: string; at: string }> }> =>
+    req("/api/watchlist", { method: "POST", body: JSON.stringify({ action: "sharpe_actual", date, ...v }) }),
   getBhavTechnicals: (): Promise<{ ok: boolean; as_of?: string; reason?: string; rows: any[] }> => {
     const now = Date.now();
     if (!bhavCache || now - bhavCache.at > 60_000) {
