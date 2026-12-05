@@ -3,11 +3,13 @@ import { api } from "../lib/api";
 import ledger from "../data/sharpeLedger.json";
 
 // 2026-12-05 — "Rebalance log use format as on Trade log" (Momo India Screener, public backtest #1). Two sources, one layout:
-//   Our rules  = every trade our reading of the rules would have made since Nov 2022 (src/data/sharpeLedger.json, scripts/build_sharpe_ledger.py)
+//   From Momo's holdings = on each of Momo's dates, our rules applied to the stocks Momo really held (src/data/sharpeCheck.json, same script), side by side with what they did
+//   Own path   = every trade our reading of the rules would have made since Nov 2022, each month starting from its own holdings (src/data/sharpeLedger.json, same script)
 //   Momo's log = their own 1,790 trades, read from their public page (src/data/momoTrades.json, scripts/fetch_momo_trades.py)
 // Both are saved files refreshed by hand on a weekend; nothing is scheduled.
 // A trade row: [date, symbol, type, reason category, reason text, qty, raw price, adj. price, gross, charges, net, P&L, P&L %, rank?]
-type Row = [string, string, string, string, string, number, number, number, number, number, number, number | null, number | null, (number | null)?];
+type Row = [string, string, string, string, string, number, number, number, number, number, number, number | null, number | null, (number | null)?, ("match" | "ours" | "momo")?];
+type CheckDate = { decision: string | null; monthly: boolean; unscorable: string[]; momo_sells: number; momo_buys: number; ours_sells: number; ours_buys: number; match_sells: number; match_buys: number };
 type Act = { bought: string; sold: string; note: string; at?: string };
 type DateInfo = { decision: string };
 type Lg = { symbol: string; rank: number | null; why?: string };
@@ -54,10 +56,11 @@ const Chip = ({ on, onClick, children, cls = "" }: { on: boolean; onClick: () =>
   <button onClick={onClick} className={`px-2 py-0.5 rounded-full text-xs border ${on ? "border-indigo-600 ring-1 ring-indigo-600 font-semibold" : "border-transparent"} ${cls || "bg-slate-500/10 text-slate-600"}`}>{children}</button>
 );
 
-function TradeLog({ rows, dates, actual, setActual, label }: { rows: Row[]; dates?: Record<string, DateInfo>; actual?: Record<string, Act>; setActual?: (d: Record<string, Act>) => void; label: string }) {
+function TradeLog({ rows, dates, actual, setActual, label, check }: { rows: Row[]; dates?: Record<string, DateInfo>; actual?: Record<string, Act>; setActual?: (d: Record<string, Act>) => void; label: string; check?: Record<string, CheckDate> }) {
   const [type, setType] = useState<"all" | "buy" | "sell">("all");
   const [reason, setReason] = useState<string | null>(null);
   const [year, setYear] = useState<string | null>(null);
+  const [tag, setTag] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [newest, setNewest] = useState(true);
   const [loaded, setLoaded] = useState(PAGE);
@@ -68,9 +71,9 @@ function TradeLog({ rows, dates, actual, setActual, label }: { rows: Row[]; date
   const years = useMemo(() => [...new Set(rows.map((r) => r[0].slice(0, 4)))].sort().reverse(), [rows]);
   const matching = useMemo(() => {
     const qq = q.trim().toUpperCase();
-    const list = rows.filter((r) => (type === "all" || r[2] === type) && (!reason || r[3] === reason) && (!year || r[0].startsWith(year)) && (!qq || r[1].includes(qq)));
+    const list = rows.filter((r) => (type === "all" || r[2] === type) && (!reason || r[3] === reason) && (!tag || r[14] === tag) && (!year || r[0].startsWith(year)) && (!qq || r[1].includes(qq)));
     return [...list].sort((a, b) => (a[0] === b[0] ? 0 : (a[0] < b[0] ? 1 : -1) * (newest ? 1 : -1)));
-  }, [rows, type, reason, year, q, newest]);
+  }, [rows, type, reason, tag, year, q, newest]);
   const byDate = useMemo(() => { const m = new Map<string, Row[]>(); matching.forEach((r) => m.set(r[0], [...(m.get(r[0]) ?? []), r])); return m; }, [matching]);
   const shown = useMemo(() => { const m = new Map<string, Row[]>(); matching.slice(0, loaded).forEach((r) => m.set(r[0], [...(m.get(r[0]) ?? []), r])); return [...m.entries()]; }, [matching, loaded]);
   const isOpen = (d: string) => (open ? open.has(d) : shown[0]?.[0] === d);
@@ -90,6 +93,12 @@ function TradeLog({ rows, dates, actual, setActual, label }: { rows: Row[]; date
       <div className="flex flex-wrap gap-1 mb-2">
         {REASONS.filter(([k]) => reasonCount[k]).map(([k, l, c]) => <Chip key={k} on={reason === k} cls={c} onClick={() => reset(setReason)(reason === k ? null : k)}>{l} ({reasonCount[k]})</Chip>)}
       </div>
+      {check && (
+        <div className="flex flex-wrap gap-1 mb-2 text-xs items-center"><span className="text-slate-500 mr-1">Against Momo</span>
+          {([["match", "Same as Momo", "bg-emerald-500/15 text-emerald-600"], ["ours", "Ours only", "bg-amber-500/15 text-amber-600"], ["momo", "Momo only", "bg-violet-500/15 text-violet-600"]] as const).map(([k, l, c]) => (
+            <Chip key={k} on={tag === k} cls={c} onClick={() => reset(setTag)(tag === k ? null : k)}>{l} ({rows.filter((r) => r[14] === k).length})</Chip>))}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2 text-xs mb-2">
         <button onClick={() => reset(setNewest)(!newest)} className="text-indigo-600 hover:underline">{newest ? "Newest first" : "Oldest first"}</button>
         <span className="text-slate-300">·</span>
@@ -105,9 +114,11 @@ function TradeLog({ rows, dates, actual, setActual, label }: { rows: Row[]; date
       <p className="text-xs text-slate-500 mb-2">Loaded {Math.min(loaded, matching.length).toLocaleString("en-IN")} of {matching.length.toLocaleString("en-IN")} matching trades.</p>
       {shown.map(([d, part]) => {
         const all = byDate.get(d) ?? part;
-        const nb = all.filter((r) => r[2] === "buy").length, ns = all.length - nb;
-        const bought = all.filter((r) => r[2] === "buy").reduce((t, r) => t + r[8], 0), sold = all.filter((r) => r[2] === "sell").reduce((t, r) => t + r[8], 0);
-        const fees = all.reduce((t, r) => t + r[9], 0);
+        const mine = check ? all.filter((r) => r[14] !== "momo") : all; // the header counts the trades of the rules; Momo-only rows are listed but not counted
+        const nb = mine.filter((r) => r[2] === "buy").length, ns = mine.length - nb;
+        const bought = mine.filter((r) => r[2] === "buy").reduce((t, r) => t + r[8], 0), sold = mine.filter((r) => r[2] === "sell").reduce((t, r) => t + r[8], 0);
+        const fees = mine.reduce((t, r) => t + r[9], 0);
+        const ck = check?.[d];
         const info = dates?.[d];
         const o = isOpen(d);
         return (
@@ -118,6 +129,7 @@ function TradeLog({ rows, dates, actual, setActual, label }: { rows: Row[]; date
               {ns > 0 && <span className="px-2 rounded-full text-xs bg-red-500/15 text-red-600">{ns} {ns === 1 ? "sell" : "sells"}</span>}
               {part.length < all.length && <span className="text-[11px] text-slate-400">{part.length} loaded</span>}
               {info && actual?.[info.decision] && <span className="text-[11px] text-indigo-600">your trades saved</span>}
+              {ck && <span className="text-[11px] text-slate-500">Momo: {ck.momo_buys} buys, {ck.momo_sells} sells · same: {ck.match_buys}/{ck.momo_buys} buys, {ck.match_sells}/{ck.momo_sells} sells{!ck.monthly ? " · not a monthly decision day" : ""}</span>}
               <span className="ml-auto text-xs text-slate-500">{nb > 0 && <>↑ {short(bought)} bought · </>}{ns > 0 && <>↓ {short(sold)} sold · </>}{short(fees)} fees <span className="ml-1">{o ? "▲" : "▼"}</span></span>
             </button>
             {o && (
@@ -128,9 +140,9 @@ function TradeLog({ rows, dates, actual, setActual, label }: { rows: Row[]; date
                     {["Qty", "Raw Price", "Adj. Price", "Gross", "Charges", "Net", "P&L"].map((h) => <th key={h} className="text-right font-semibold p-2">{h}</th>)}
                   </tr></thead>
                   <tbody>{part.map((r, i) => (
-                    <tr key={r[1] + i} className="border-t border-slate-100 align-top">
+                    <tr key={r[1] + i} className={`border-t border-slate-100 align-top ${r[14] === "momo" ? "opacity-60" : ""}`}>
                       <td className="p-2 font-medium"><Sym s={r[1]} rank={r[13]} /></td>
-                      <td className="p-2"><span className={`px-2 rounded-full ${r[2] === "buy" ? "bg-emerald-500/15 text-emerald-600" : "bg-red-500/15 text-red-600"}`}>{r[2]}</span></td>
+                      <td className="p-2 whitespace-nowrap"><span className={`px-2 rounded-full ${r[2] === "buy" ? "bg-emerald-500/15 text-emerald-600" : "bg-red-500/15 text-red-600"}`}>{r[2]}</span>{r[14] && <div className={`text-[10px] mt-0.5 ${r[14] === "match" ? "text-emerald-600" : r[14] === "ours" ? "text-amber-600" : "text-violet-600"}`}>{r[14] === "match" ? "= Momo" : r[14] === "ours" ? "ours only" : "Momo only"}</div>}</td>
                       <td className="p-2"><span className={`px-2 rounded-full mr-1 whitespace-nowrap ${REASON_CLASS[r[3]] ?? ""}`}>{REASON_TEXT[r[3]] ?? r[3]}</span><span className="text-slate-500">{r[4] !== REASON_TEXT[r[3]] ? r[4] : ""}</span></td>
                       <td className="p-2 text-right tabular-nums">{r[5].toLocaleString("en-IN")}</td>
                       <td className="p-2 text-right tabular-nums">{money(r[6])}</td><td className="p-2 text-right tabular-nums text-slate-500">{money(r[7])}</td>
@@ -141,6 +153,7 @@ function TradeLog({ rows, dates, actual, setActual, label }: { rows: Row[]; date
                     </tr>))}
                   </tbody>
                 </table>
+                {ck && ck.unscorable.length > 0 && <p className="px-2 py-1 text-[11px] text-slate-500 border-t border-slate-100">Held by Momo but not scorable from the stored prices, so left alone: {ck.unscorable.join(", ")}.</p>}
                 {info && actual && setActual && (
                   <div className="p-2 border-t border-slate-100 max-w-xl">
                     <div className="text-xs font-semibold text-slate-700 mb-1">What actually happened (decision day {day(info.decision)})</div>
@@ -158,12 +171,14 @@ function TradeLog({ rows, dates, actual, setActual, label }: { rows: Row[]; date
 }
 
 export default function RebalanceLog() {
-  const [source, setSource] = useState<"ours" | "momo">("ours");
+  const [source, setSource] = useState<"check" | "ours" | "momo">("check");
   const [actual, setActual] = useState<Record<string, Act>>({});
   const [err, setErr] = useState(false);
   const [momo, setMomo] = useState<{ rows: Row[]; read: string; source: string } | null>(null);
+  const [check, setCheck] = useState<{ built: string; totals: Record<string, number>; dates: Record<string, CheckDate>; trades: Row[] } | null>(null);
   useEffect(() => { api.getSharpeActual().then((r) => setActual(r.days ?? {})).catch(() => setErr(true)); }, []);
   useEffect(() => { if (source === "momo" && !momo) import("../data/momoTrades.json").then((m) => setMomo(m.default as any)); }, [source, momo]);
+  useEffect(() => { if (source === "check" && !check) import("../data/sharpeCheck.json").then((m) => setCheck(m.default as any)); }, [source, check]);
   const dec = ledger.december_2026 as any;
   const dates = ledger.dates as unknown as Record<string, DateInfo>;
   const ours = ledger.trades as unknown as Row[];
@@ -187,7 +202,7 @@ export default function RebalanceLog() {
         Saved files, built {dayLong(ledger.built)}: <code>scripts/build_sharpe_ledger.py</code> for our rules and <code>scripts/fetch_momo_trades.py</code> for Momo's; run them on a weekend. Nothing is scheduled.
       </p>
       <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 mb-3 text-xs text-slate-700 space-y-1">
-        <div className="text-sm font-semibold text-slate-800">Assumptions for "Our rules"</div>
+        <div className="text-sm font-semibold text-slate-800">Assumptions for "Our rules, own path"</div>
         <p>It starts with {short(ledger.start_cash)} on {first ? dayLong(first) : ""}, the earliest date with a full year of stored prices. Each buy gets the cash on hand divided by the empty slots; the charges are the ones Momo uses. Raw Price is the NSE close that day, Adj. Price the split and bonus adjusted one (quantity is on the adjusted basis, as in Momo's log).</p>
         <p>The list is today's Nifty 500 for every past date, so stocks that have since dropped out are missing, and the money figures are flattered by it: they are not a return estimate. Each month starts from the holdings this log reached the month before (its own path), so it will not match Momo's trades. A holding is sold when it ranks below {ledger.worst_rank} or fails a filter; the best-ranked stocks not held fill the empty slots up to {ledger.target}. Before Sept 2024 an all-time high set before July 2021 can be missed, which lets a few extra stocks qualify.</p>
       </div>
@@ -197,9 +212,20 @@ export default function RebalanceLog() {
         <div className="grid gap-2 lg:grid-cols-2">{block("On the decision day", dec.on_decision_day)}{block("On the latest day", dec.on_3_dec)}</div>
       </div>
       <div className="inline-flex rounded border border-slate-300 overflow-hidden text-xs mb-3">
-        {([["ours", "Our rules"], ["momo", "Momo's own log"]] as const).map(([k, l]) => <button key={k} onClick={() => setSource(k)} className={`px-3 py-1 ${source === k ? "bg-indigo-600 text-white" : "text-slate-600"}`}>{l}</button>)}
+        {([["check", "Our rules from Momo's holdings"], ["ours", "Our rules, own path"], ["momo", "Momo's own log"]] as const).map(([k, l]) => <button key={k} onClick={() => setSource(k)} className={`px-3 py-1 ${source === k ? "bg-indigo-600 text-white" : "text-slate-600"}`}>{l}</button>)}
       </div>
       {err && <p className="text-xs text-red-600 mb-2">The saved trades could not be loaded.</p>}
+      {source === "check" && (check ? (
+        <>
+          <div className="rounded-lg border border-slate-200 bg-white p-3 mb-3 text-xs text-slate-600 space-y-1">
+            <div className="text-sm font-semibold text-slate-800">How close our rules come to Momo's trades</div>
+            <p>On Momo's own decision dates, each month starts from the stocks Momo really held, and our rules say what to sell and buy. Across {Object.values(check.dates).filter((d) => d.monthly).length} monthly decisions Momo made {check.totals.momo_sells} sells and {check.totals.momo_buys} buys.
+              Our rules reproduce <b className="text-slate-800">{check.totals.match_sells} of the {check.totals.momo_sells} sells ({Math.round((check.totals.match_sells / check.totals.momo_sells) * 100)}%)</b> and <b className="text-slate-800">{check.totals.match_buys} of the {check.totals.momo_buys} buys ({Math.round((check.totals.match_buys / check.totals.momo_buys) * 100)}%)</b>.</p>
+            <p>The exits follow from clear rules (below the 200-day average, too far from the high, rank over 75), so they agree. The buys agree less. Most of the buys we missed are stocks that rank high for us but that we skipped in favour of others, and the likeliest reason is the list: Momo draws from the Nifty 500 as it stood on each date, while we only have today's list, so stocks that joined the index later can rank high for us when they were not available to Momo. I have not been able to confirm this, as past index lists are not in the stored data. Stocks with under a year of prices (new listings) are also ranked by Momo but not by us. Off-cycle dates (demerger exits, delistings) show only Momo's trades.</p>
+          </div>
+          <TradeLog rows={check.trades} check={check.dates} label="our rules applied to Momo's holdings, against Momo's trades" />
+        </>
+      ) : <p className="text-xs text-slate-500">Loading…</p>)}
       {source === "ours" && <TradeLog rows={ours} dates={dates} actual={actual} setActual={setActual} label="our rules, own path" />}
       {source === "momo" && (momo
         ? <TradeLog rows={momo.rows} label={`Momo India Screener, read ${dayLong(momo.read)}`} />

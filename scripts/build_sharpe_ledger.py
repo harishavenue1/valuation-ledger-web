@@ -157,6 +157,81 @@ def vs_backtest(day):
     return {"as_of": day, "eligible": len(elig), "keep": len(keep), "sell": sell, "buy": buy, "top30_not_held": top_not_held,
             "held_outside_top30": sorted(({"symbol": s, "rank": rk.get(s)} for s in hb if rk.get(s, 999) > TARGET), key=lambda x: x["rank"] or 999)}
 
+# ── Check against Momo: the same rules, but every decision day starts from Momo's REAL holdings (rebuilt from their trade log) ────────────────────────────────
+# Momo-only rows (event exits, stocks our reading cannot score) are kept so each date can be read side by side. Row = Momo's layout + [rank, tag]; tag: match | ours | momo
+momo = json.loads((ROOT / "src/data/momoTrades.json").read_text())["rows"]  # [date, sym, type, cat, detail, qty, raw, adj, gross, charges, net, pnl, pnl%]
+momo_by = {}
+for r in sorted(momo, key=lambda r: (r[0], 0 if r[2] == "buy" else 1)):
+    momo_by.setdefault(r[0], []).append(r)
+first_fill = str(days[int(np.searchsorted(days, decisions[0])) + 1])[:10]
+fill_to_dec = {str(days[int(np.searchsorted(days, d)) + 1])[:10]: d for d in decisions if int(np.searchsorted(days, d)) + 1 < len(days)}
+all_dates = sorted({*(k for k in momo_by if k >= first_fill), *fill_to_dec})
+mh = {}   # Momo's holdings: symbol -> {"qty", "cost"}
+for k in sorted(momo_by):  # everything before our first date
+    if k >= first_fill: break
+    for r in momo_by[k]:
+        if r[2] == "buy": mh[r[1]] = {"qty": r[5], "cost": r[10]}
+        else: mh.pop(r[1], None)
+UNSCORABLE = {"no recent price data", "no price data in the store", "under a year of prices"}
+chk_trades, chk_dates = [], {}
+for f in all_dates:
+    mt = momo_by.get(f, [])
+    note = []
+    ours_s, ours_b = [], []
+    if f in fill_to_dec:
+        d = fill_to_dec[f]
+        elig, allr = rank_on(d)
+        rk = {r["symbol"]: r for r in elig}
+        for s_, h in list(mh.items()):
+            r = rk.get(s_)
+            if r is not None and r["rank"] <= WORST: continue
+            fl = set(allr.get(s_, {}).get("fails", ["no price data in the store"]))
+            if r is None and fl <= UNSCORABLE:  # cannot be judged from the stored prices: left alone, and said so
+                note.append(s_); continue
+            if r is not None: cat, detail, rank = "rank-exit", f"Rank exceeded threshold ({r['rank']} > {WORST})", r["rank"]
+            else: cat, detail, rank = "filter-exit", why_text(allr.get(s_, {"fails": []}), s_), None
+            ours_s.append((s_, cat, detail, rank))
+        empty = TARGET - (len(mh) - len(ours_s))
+        for r in elig:
+            if len(ours_b) >= max(empty, 0): break
+            if r["symbol"] not in mh: ours_b.append(r)
+    momo_sell = {r[1]: r for r in mt if r[2] == "sell"}; momo_buy = {r[1]: r for r in mt if r[2] == "buy"}
+    rows = []
+    proceeds = 0.0
+    for s_, cat, detail, rank in ours_s:
+        h = mh[s_]; m = momo_sell.get(s_)
+        raw, adj = price_on(raw_close, s_, np.datetime64(f), True), price_on(adj_tab, s_, np.datetime64(f), True)
+        if m: price_raw, price_adj = m[6], m[7]
+        elif raw and adj: price_raw, price_adj = raw[0], adj[0]
+        else: price_raw = price_adj = None
+        if price_adj is None: rows.append([f, s_, "sell", cat, detail, h["qty"], None, None, 0, 0, 0, None, None, rank, "momo" if m else "ours"]); continue
+        gross = h["qty"] * price_adj; ch = gross * SELL_RATE; net = gross - ch; proceeds += net
+        rows.append([f, s_, "sell", cat, detail, h["qty"], round(price_raw, 2), round(price_adj, 2), round(gross, 2), round(ch, 2), round(net, 2), round(net - h["cost"], 2), round((net - h["cost"]) / h["cost"] * 100, 2), rank, "match" if m else "ours"])
+    buy_rows = []
+    alloc = proceeds / len(ours_b) if ours_b and proceeds else (float(np.median([r[8] for r in momo_buy.values()])) if momo_buy else 0)
+    for r in ours_b:
+        s_ = r["symbol"]; m = momo_buy.get(s_)
+        raw, adj = price_on(raw_close, s_, np.datetime64(f), True), price_on(adj_tab, s_, np.datetime64(f), True)
+        if not (raw and adj): continue
+        qty = int(alloc // (adj[0] * (1 + BUY_RATE)))
+        gross = qty * adj[0]; ch = gross * BUY_RATE
+        buy_rows.append([f, s_, "buy", "new-entry", "New entry", qty, round(raw[0], 2), round(adj[0], 2), round(gross, 2), round(ch, 2), round(gross + ch, 2), None, None, r["rank"], "match" if m else "ours"])
+    for k, m in momo_sell.items():  # Momo sold it, our rules did not
+        if k not in {x[0] for x in ours_s}: rows.append(m + [None, "momo"])
+    for k, m in momo_buy.items():
+        if k not in {x["symbol"] for x in ours_b}: buy_rows.append(m + [None, "momo"])
+    chk_trades += buy_rows + rows
+    # roll Momo's holdings forward with THEIR trades, so the next date starts from what they really held
+    for r in mt:
+        if r[2] == "buy": mh[r[1]] = {"qty": r[5], "cost": r[10]}
+        else: mh.pop(r[1], None)
+    chk_dates[f] = {"decision": str(fill_to_dec[f])[:10] if f in fill_to_dec else None, "monthly": f in fill_to_dec, "unscorable": note,
+                    "momo_sells": len(momo_sell), "momo_buys": len(momo_buy), "ours_sells": len(ours_s), "ours_buys": len(ours_b),
+                    "match_sells": sum(1 for x in ours_s if x[0] in momo_sell), "match_buys": sum(1 for x in ours_b if x["symbol"] in momo_buy)}
+tot = {k: sum(v[k] for v in chk_dates.values() if v["monthly"]) for k in ("momo_sells", "momo_buys", "ours_sells", "ours_buys", "match_sells", "match_buys")}
+(ROOT / "src/data/sharpeCheck.json").write_text(json.dumps({"built": date.today().isoformat(), "totals": tot, "dates": chk_dates, "trades": chk_trades}, separators=(",", ":")))
+print("CHECK vs Momo (monthly dates only):", tot, "dates", len(chk_dates))
+
 out = {"built": date.today().isoformat(), "universe_note": note, "target": TARGET, "worst_rank": WORST, "start_cash": START_CASH, "trades": trades, "dates": dates,
        "december_2026": {"decision": "2026-12-01", "fill": "2026-12-02", "on_decision_day": vs_backtest("2026-12-01"), "on_3_dec": vs_backtest("2026-12-03")}}
 (ROOT / "src/data/sharpeLedger.json").write_text(json.dumps(out, separators=(",", ":")))
