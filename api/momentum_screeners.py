@@ -3356,6 +3356,16 @@ def _run_pf_fundamentals(symbols, name_map, sector_map):
     return {"label": "Holdings fundamentals", "push_rows": rows, "scanned": extra["held"], "skipped": extra["waiting"], "extra": extra}, None
 
 
+def _run_sharpe_momentum(symbols, name_map, sector_map):
+    """Sharpe Momentum page: today's ranking by Momo India's public backtest #1 rules (api/_sharpe_momentum.py), from the stored NSE daily files. Manual only: no schedule, in no chain."""
+    from _sharpe_momentum import build
+
+    rows, extra = build()
+    if not rows:
+        return None, "nobody passed the rules (or no stored bars yet: run bhavStore first)"
+    return {"label": "Sharpe momentum ranking", "push_rows": rows, "scanned": extra["universe"], "skipped": extra["universe"] - len(rows), "as_of": extra["as_of"], "extra": extra}, None
+
+
 def _run_bhav_technicals(symbols, name_map, sector_map):
     from _bhav import publish
 
@@ -7216,6 +7226,7 @@ SCREENER_RUNNERS = {
     "ratioBoard": _run_ratio_board,
     "highYield": _run_high_yield,
     "pfFundamentals": _run_pf_fundamentals,
+    "sharpeMomentum": _run_sharpe_momentum,
     "bhavTechnicals": _run_bhav_technicals,
     "weeklyPatterns": _run_weekly_patterns,
     "businessRadar": _run_business_radar,

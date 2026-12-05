@@ -9,13 +9,13 @@ import { channelSince, LEADER_GROUPS, rankSectors, ratioView, silverView, valuat
 // then "make ratios page as charts not a table". Data: api/_ratios.py (NSE daily index file + Yahoo gold / silver / rupee).
 
 type Pt = [string, number, number?];
-interface Line { label: string; color: string; points: { t: number; v: number }[]; width?: number; dash?: string }
-interface Level { y: number; label: string; color: string }
+export interface Line { label: string; color: string; points: { t: number; v: number }[]; width?: number; dash?: string }
+export interface Level { y: number; label: string; color: string }
 interface Marker { t: number; label: string }
 
 // Series colours from the validated reference palette (blue, orange, violet); grey for guides
-const BLUE = "#2a78d6", ORANGE = "#eb6834", VIOLET = "#8b5cf6", GUIDE = "#8a93a6";
-const ts = (d: string) => new Date(d + "T00:00:00").getTime();
+export const BLUE = "#2a78d6", ORANGE = "#eb6834", VIOLET = "#8b5cf6", GUIDE = "#8a93a6";
+export const ts = (d: string) => new Date(d + "T00:00:00").getTime();
 const monthYear = (t: number) => new Date(t).toLocaleDateString("en-IN", { month: "short", year: "numeric" });
 const fmtV = (v: number) => (Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : Math.abs(v) >= 1 ? v.toFixed(2) : v.toFixed(4));
 
@@ -42,7 +42,7 @@ function niceTicks(lo: number, hi: number, n = 4) {
   return out;
 }
 
-function Chart({ lines, levels = [], marker, from, height = 230, label, capSpikes = false }: { lines: Line[]; levels?: Level[]; marker?: Marker; from: number; height?: number; label: string; capSpikes?: boolean }) {
+export function Chart({ lines, levels = [], marker, from, height = 230, label, capSpikes = false }: { lines: Line[]; levels?: Level[]; marker?: Marker; from: number; height?: number; label: string; capSpikes?: boolean }) {
   const { ref, w } = useWidth();
   const [hover, setHover] = useState<number | null>(null);
   const shown = lines.map((l) => ({ ...l, points: l.points.filter((p) => p.t >= from) }));
@@ -124,7 +124,7 @@ function Chart({ lines, levels = [], marker, from, height = 230, label, capSpike
   );
 }
 
-const Legend = ({ items }: { items: { label: string; color: string; dash?: boolean }[] }) => (
+export const Legend = ({ items }: { items: { label: string; color: string; dash?: boolean }[] }) => (
   <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500 mt-1">
     {items.map((i) => (
       <span key={i.label} className="flex items-center gap-1">
@@ -135,7 +135,7 @@ const Legend = ({ items }: { items: { label: string; color: string; dash?: boole
 );
 
 const pct = (v: number | null | undefined) => (v == null ? "—" : `${v > 0 ? "+" : ""}${v}%`);
-const Stat = ({ k, v, tone, title }: { k: string; v: string; tone?: "up" | "down" | "warn"; title?: string }) => (
+export const Stat = ({ k, v, tone, title }: { k: string; v: string; tone?: "up" | "down" | "warn"; title?: string }) => (
   <span className="rounded border border-slate-200 px-1.5 py-0.5 text-[11px] text-slate-500 whitespace-nowrap" title={title}>
     {k} <b className={tone === "up" ? "text-emerald-600" : tone === "down" ? "text-red-600" : tone === "warn" ? "text-amber-600" : "text-slate-700"}>{v}</b>
   </span>
