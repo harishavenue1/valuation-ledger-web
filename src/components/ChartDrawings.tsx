@@ -204,6 +204,7 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
   const [tool, setTool] = useState<Tool>("cursor");
   const [color, setColor] = useState(COLORS[0]);
   const [width, setWidth] = useState(2);
+  const hlineSaved = useRef<{ color: string; width: number } | null>(null);
   const [magnet, setMagnet] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ pts: Pt[] } | null>(null);
@@ -575,6 +576,16 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
       const next = { ...uses, [t]: (uses[t] ?? 0) + 1 };
       setUses(next);
       lsSet("chartDrawUse", next);
+    }
+    // the horizontal line starts blue and as thin as it gets; the style you had comes back for the next tool
+    if (t === "hline") {
+      if (!hlineSaved.current) hlineSaved.current = { color, width };
+      setColor(COLORS[1]);
+      setWidth(1);
+    } else if (hlineSaved.current) {
+      setColor(hlineSaved.current.color);
+      setWidth(hlineSaved.current.width);
+      hlineSaved.current = null;
     }
     setTool(t);
     setFly(null);
