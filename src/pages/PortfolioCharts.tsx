@@ -29,6 +29,7 @@ const LINE_TOGGLES: { key: keyof LineVisibility; label: string }[] = [
   { key: "smChannel", label: "SmartMoney Channel" },
   { key: "volume", label: "Volume" },
   { key: "rsi", label: "RSI pane" },
+  { key: "avgBuy", label: "My average buy price" },
   { key: "lvlAth", label: "ATH level" },
   { key: "lvl8", label: "Prior high 2M (8W)" },
   { key: "lvl13", label: "Prior high 3M (13W)" },
@@ -113,6 +114,13 @@ export default function PortfolioCharts() {
   }
   const [techView, setTechView] = useState<"all" | "rs80" | "setups">("all");
   const go = (sym: string, list: Src = source, replace = false) => navigate(`/portfolio-charts/${encodeURIComponent(sym)}?list=${list}`, { replace });
+
+  const pfAvg = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of bundle.momentum_screeners.portfolioAllocation?.rows ?? []) if (r.symbol && r.avg_price > 0) m.set(r.symbol, Number(r.avg_price));
+    return m;
+  }, [bundle.momentum_screeners.portfolioAllocation]);
+  const avgPrice = pfAvg.get(symbol) ?? null;
 
   const pfHoldings = useMemo(() => {
     const rows = bundle.momentum_screeners.portfolioAllocation?.rows ?? [];
@@ -655,6 +663,7 @@ export default function PortfolioCharts() {
                 onReady={(h) => (chartHandle.current = h)}
                 ind={ind}
                 tf={tf}
+                avgPrice={avgPrice}
                 pickMode={pickIdx != null}
                 onPick={(d) => {
                   if (pickIdx == null) return;

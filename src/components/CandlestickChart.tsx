@@ -82,6 +82,7 @@ export interface LineVisibility {
   // lives in the same settings object/panel/localStorage entry as
   // everything else here rather than its own separate piece of state.
   rsi: boolean; // RSI pane under the price chart
+  avgBuy: boolean; // a line at your average buy price (held stocks)
   logScale: boolean;
 }
 export const DEFAULT_LINE_VISIBILITY: LineVisibility = {
@@ -100,6 +101,7 @@ export const DEFAULT_LINE_VISIBILITY: LineVisibility = {
   lvl52: false,
   lvlAth: true,
   rsi: true,
+  avgBuy: true,
   logScale: true,
 };
 
@@ -241,6 +243,7 @@ export default function CandlestickChart({
   onReady,
   ind = DEFAULT_IND,
   tf = "w",
+  avgPrice = null,
 }: {
   bars: ChartBar[];
   lines?: LineVisibility;
@@ -251,6 +254,7 @@ export default function CandlestickChart({
   onReady?: (h: ChartHandle | null) => void; // the live chart, for the page's screenshot button
   ind?: IndSettings; // the user's indicator: colours, marker shapes, on/off per timeframe
   tf?: "d" | "w" | "m";
+  avgPrice?: number | null; // your average buy price when you hold the stock
   drawKey?: string; // stock symbol: switches the drawing tools on and keys the saved drawings
 }) {
   const [handle, setHandle] = useState<ChartHandle | null>(null);
@@ -477,6 +481,22 @@ export default function CandlestickChart({
       setHoverDate(new Date(t * 1000).toISOString().slice(0, 10));
     });
 
+    // your average buy price, with the gain/loss against the latest close in its label
+    if (avgPrice && avgPrice > 0 && lines.avgBuy !== false) {
+      const last = bars[bars.length - 1]?.close;
+      const pl = last ? ((last / avgPrice - 1) * 100) : null;
+      candleSeries.createPriceLine({
+        price: avgPrice,
+        color: "#d9a23a",
+        lineWidth: 1,
+        lineStyle: 2,
+        axisLabelVisible: true,
+        axisLabelColor: "#7a5a1c",
+        axisLabelTextColor: "#ffe9b0",
+        title: pl == null ? "My avg" : `My avg ${pl >= 0 ? "+" : ""}${pl.toFixed(1)}%`,
+      });
+    }
+
     // TradingView's own "High / Low" axis tags for the visible range
     const hi = Math.max(...bars.map((b) => b.high));
     const lo = Math.min(...bars.map((b) => b.low));
@@ -531,7 +551,7 @@ export default function CandlestickChart({
       chart?.remove();
       setHandle(null);
     };
-  }, [bars, lines, levels, anchorsKey, indKey]);
+  }, [bars, lines, levels, anchorsKey, indKey, avgPrice]);
 
   const idx = hoverDate != null && byDate.has(hoverDate) ? (byDate.get(hoverDate) as number) : bars.length - 1;
   const cur = bars[idx];
