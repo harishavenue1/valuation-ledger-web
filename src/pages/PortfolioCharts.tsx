@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useData, useScreeners } from "../App";
+import { useWatchlist } from "../lib/useWatchlist";
 import { api, ApiError, ChartResponse } from "../lib/api";
 import { ChartHandle, prefetchDrawings } from "../components/ChartDrawings";
 import { EyeIcon } from "../components/icons";
@@ -79,6 +80,7 @@ function loadChart(sy: string, range: "6mo" | "1y" | "2y" | "5y", tf: "d" | "w" 
 
 export default function PortfolioCharts() {
   const { bundle } = useData();
+  const watchlist = useWatchlist();
   const navigate = useNavigate();
   const { symbol = "" } = useParams();
   const { ready: holdingsReady } = useScreeners(["portfolioAllocation", "chartistRs", "sharpeMomentum"]);
@@ -417,7 +419,21 @@ export default function PortfolioCharts() {
               h.symbol === symbol ? "bg-indigo-50 text-indigo-700 font-semibold" : "text-slate-600 hover:bg-slate-50"
             }`}
           >
-            <span className="truncate">{h.symbol}</span>
+            <span className="truncate">
+              <span
+                role="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  watchlist.toggle(h.symbol);
+                }}
+                title={watchlist.set.has(h.symbol) ? `Remove ${h.symbol} from the watchlist` : `Add ${h.symbol} to the watchlist`}
+                className={`mr-1 cursor-pointer ${watchlist.held.has(h.symbol) ? "text-yellow-400" : watchlist.set.has(h.symbol) ? "text-emerald-500" : "text-slate-300 hover:text-amber-400"}`}
+              >
+                {watchlist.set.has(h.symbol) || watchlist.held.has(h.symbol) ? "★" : "☆"}
+              </span>
+              {h.symbol}
+            </span>
             <span className="tabular-nums text-slate-400 text-right shrink-0">{source === "portfolio" ? <>{fmtNum(h.metric, 1)}%</> : fmtNum(h.metric, 0)}</span>
             <span className="text-right">
               <Signed v={h.day_change_pct} digits={1} />
@@ -492,6 +508,19 @@ export default function PortfolioCharts() {
             </div>
             <div className="w-px h-5 bg-[#2a2e39] mx-1.5" />
             <div id="chart-draw-slot" className="flex items-center gap-0.5 min-w-0 overflow-x-auto" style={{ scrollbarWidth: "none" }} />
+            {symbol && (
+              <>
+                <div className="w-px h-5 bg-[#2a2e39] mx-1.5" />
+                <button
+                  onClick={() => watchlist.toggle(symbol)}
+                  className={`h-8 px-2.5 rounded hover:bg-[#2a2e39] flex items-center gap-1.5 text-[13px] shrink-0 ${watchlist.set.has(symbol) ? "text-emerald-400" : "text-[#d1d4dc]"}`}
+                  title={watchlist.set.has(symbol) ? `${symbol} is on your watchlist — click to remove` : `Add ${symbol} to your watchlist`}
+                >
+                  <span className="text-[16px] leading-none">{watchlist.set.has(symbol) ? "★" : "☆"}</span>
+                  <span>{watchlist.set.has(symbol) ? "Watching" : "Watchlist"}</span>
+                </button>
+              </>
+            )}
             <div className="ml-auto flex items-center gap-0.5 shrink-0">
             <div className="relative">
               <button
