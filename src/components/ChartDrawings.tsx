@@ -1097,6 +1097,16 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
             onPointerMove={onCapMove}
             onPointerUp={onCapUp}
             onPointerLeave={() => setHover(null)}
+            onContextMenu={(e) => {
+              // right-click puts the tool down, like Esc (and drops a half-drawn shape)
+              e.preventDefault();
+              setDraft(null);
+              draftRef.current = null;
+              setMeasure(null);
+              setTool("cursor");
+              setSel(null);
+              setEditing(null);
+            }}
           />
         )}
         {!hidden && items.map((it) => renderShape(it))}
