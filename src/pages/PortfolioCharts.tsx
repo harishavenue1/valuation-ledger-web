@@ -500,11 +500,11 @@ export default function PortfolioCharts() {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mb-2 shrink-0">
             <span>
               <span className="inline-block w-2 h-2 rounded-full mr-1" style={{ background: "#d4aa00" }} />
-              EMA1 (12{sfx}) {fmtNum(last.ema1, 2)}
+              EMA1 ({tf === "d" ? 21 : 12}{sfx}) {fmtNum(last.ema1, 2)}
             </span>
             <span>
               <span className="inline-block w-2 h-2 rounded-full mr-1" style={{ background: "#94a3b8" }} />
-              EMA2 (21{sfx}) {fmtNum(last.ema2, 2)}
+              EMA2 ({tf === "d" ? 51 : tf === "m" ? 24 : 21}{sfx}) {fmtNum(last.ema2, 2)}
             </span>
             <span>
               <span className="inline-block w-2 h-2 rounded-full mr-1" style={{ background: "#47b027" }} />

@@ -17,8 +17,14 @@ export interface ChartHandle {
 }
 
 type Pt = { t: number; p: number };
-type Kind = "trend" | "ray" | "hline" | "vline" | "rect" | "fib" | "text";
-type Tool = "cursor" | Kind | "measure";
+type Kind =
+  | "trend" | "info" | "ext" | "angle" | "ray" | "arrow" | "hray" | "hline" | "vline" | "cross"
+  | "channel" | "regress" | "fork"
+  | "fib" | "fibext" | "fibtime"
+  | "rect" | "ellipse" | "triangle" | "brush"
+  | "text" | "label" | "arrowUp" | "arrowDown" | "flag"
+  | "pRange" | "dRange" | "pos";
+type Tool = "cursor" | Kind | "measure" | "long" | "short";
 interface Item {
   id: string;
   type: Kind;
@@ -26,23 +32,99 @@ interface Item {
   color: string;
   width: number;
   text?: string;
+  dash?: number; // 0 solid, 1 dashed, 2 dotted
 }
 
-const COLORS = ["#ffb300", "#2962ff", "#26a69a", "#f23645", "#ffffff", "#ab47bc"];
+const COLORS = ["#ffb300", "#2962ff", "#26a69a", "#f23645", "#ffffff", "#ab47bc", "#00bcd4", "#9e9e9e"];
 const WIDTHS = [1, 2, 3, 4];
 const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
-const TWO_POINT: Tool[] = ["trend", "ray", "rect", "fib", "measure"];
+const FIB_EXT = [0, 0.382, 0.618, 1, 1.272, 1.618, 2.618];
+const FIB_TIME = [0, 1, 2, 3, 5, 8, 13, 21, 34, 55];
 
-const TOOLS: { id: Tool; title: string; icon: JSX.Element }[] = [
-  { id: "cursor", title: "Cursor — select, move and resize drawings", icon: <path d="M5 3l10 6-4.5 1.2L9 15z" fill="currentColor" /> },
-  { id: "trend", title: "Trend line — drag, or click twice", icon: <path d="M4 16L16 4M4 16m-1.5 0a1.5 1.5 0 103 0 1.5 1.5 0 10-3 0M16 4m-1.5 0a1.5 1.5 0 103 0 1.5 1.5 0 10-3 0" stroke="currentColor" fill="none" /> },
-  { id: "ray", title: "Ray — a line that runs on to the right", icon: <path d="M4 15L17 5M4 15m-1.5 0a1.5 1.5 0 103 0 1.5 1.5 0 10-3 0" stroke="currentColor" fill="none" /> },
-  { id: "hline", title: "Horizontal line — click a price", icon: <path d="M2 10H18M10 10m-1.5 0a1.5 1.5 0 103 0 1.5 1.5 0 10-3 0" stroke="currentColor" fill="none" /> },
-  { id: "vline", title: "Vertical line — click a date", icon: <path d="M10 2V18M10 10m-1.5 0a1.5 1.5 0 103 0 1.5 1.5 0 10-3 0" stroke="currentColor" fill="none" /> },
-  { id: "rect", title: "Rectangle — drag a box", icon: <rect x="4" y="6" width="12" height="8" stroke="currentColor" fill="none" /> },
-  { id: "fib", title: "Fib retracement — drag from the start to the end of a move", icon: <path d="M3 4H17M3 8H17M3 12H17M3 16H17M5 16L15 4" stroke="currentColor" fill="none" /> },
-  { id: "text", title: "Text note — click, then type", icon: <path d="M5 5H15M10 5V16" stroke="currentColor" fill="none" strokeWidth="1.8" /> },
-  { id: "measure", title: "Measure — price, % and bars between two points", icon: <path d="M3 10H17M3 6V14M17 6V14M6 8l-3 2 3 2M14 8l3 2-3 2" stroke="currentColor" fill="none" /> },
+// how many points a tool takes: 1 = one click, 2 = drag or click twice, 3 = three clicks, 0 = freehand
+const NEED: Record<Tool, number> = {
+  cursor: 0, measure: 2, long: 2, short: 2,
+  trend: 2, info: 2, ext: 2, angle: 2, ray: 2, arrow: 2, hray: 1, hline: 1, vline: 1, cross: 1,
+  channel: 3, regress: 2, fork: 3, fib: 2, fibext: 3, fibtime: 2,
+  rect: 2, ellipse: 2, triangle: 3, brush: 0,
+  text: 1, label: 1, arrowUp: 1, arrowDown: 1, flag: 1, pRange: 2, dRange: 2, pos: 2,
+};
+const NO_HANDLES: Kind[] = ["hline", "vline", "cross", "hray", "text", "label", "arrowUp", "arrowDown", "flag", "brush"];
+const kindOf = (t: Tool): Kind => (t === "long" || t === "short" ? "pos" : (t as Kind));
+
+const ic = (d: string, fill = false) => <path d={d} stroke="currentColor" fill={fill ? "currentColor" : "none"} strokeWidth="1.5" strokeLinejoin="round" />;
+interface ToolDef {
+  id: Tool;
+  name: string;
+  icon: JSX.Element;
+}
+const GROUPS: { id: string; title: string; tools: ToolDef[] }[] = [
+  {
+    id: "lines",
+    title: "Lines",
+    tools: [
+      { id: "trend", name: "Trend line", icon: ic("M3 16L17 4M3 16m-1.5 0a1.5 1.5 0 103 0 1.5 1.5 0 10-3 0M17 4m-1.5 0a1.5 1.5 0 103 0 1.5 1.5 0 10-3 0") },
+      { id: "info", name: "Info line (Δ price, %, bars)", icon: ic("M3 16L17 6M8 5h9v4H8z") },
+      { id: "ext", name: "Extended line", icon: ic("M1 18L19 2M10 10m-1.5 0a1.5 1.5 0 103 0 1.5 1.5 0 10-3 0") },
+      { id: "angle", name: "Trend angle", icon: ic("M3 16L17 5M3 16H17M7 16a5 5 0 00-1-3") },
+      { id: "ray", name: "Ray", icon: ic("M3 15L18 4M3 15m-1.5 0a1.5 1.5 0 103 0 1.5 1.5 0 10-3 0") },
+      { id: "arrow", name: "Arrow", icon: ic("M3 16L16 5M16 5l-6 0M16 5l0 6") },
+      { id: "hray", name: "Horizontal ray", icon: ic("M4 10H18M4 10m-1.5 0a1.5 1.5 0 103 0 1.5 1.5 0 10-3 0") },
+      { id: "hline", name: "Horizontal line", icon: ic("M2 10H18M10 10m-1.5 0a1.5 1.5 0 103 0 1.5 1.5 0 10-3 0") },
+      { id: "vline", name: "Vertical line", icon: ic("M10 2V18M10 10m-1.5 0a1.5 1.5 0 103 0 1.5 1.5 0 10-3 0") },
+      { id: "cross", name: "Cross line", icon: ic("M2 10H18M10 2V18") },
+    ],
+  },
+  {
+    id: "channels",
+    title: "Channels & forks",
+    tools: [
+      { id: "channel", name: "Parallel channel", icon: ic("M3 13L17 6M3 18L17 11") },
+      { id: "regress", name: "Regression trend", icon: ic("M3 15L17 5M3 11L17 1M3 19L17 9") },
+      { id: "fork", name: "Pitchfork", icon: ic("M3 10H17M5 5L17 5M5 15L17 15M3 10l2-5M3 10l2 5") },
+    ],
+  },
+  {
+    id: "fib",
+    title: "Fibonacci",
+    tools: [
+      { id: "fib", name: "Fib retracement", icon: ic("M3 4H17M3 8H17M3 12H17M3 16H17M5 16L15 4") },
+      { id: "fibext", name: "Trend-based fib extension", icon: ic("M3 17L8 6L12 12M10 3H18M10 7H18M10 15H18") },
+      { id: "fibtime", name: "Fib time zones", icon: ic("M3 3V17M6 3V17M9 3V17M14 3V17") },
+    ],
+  },
+  {
+    id: "shapes",
+    title: "Shapes",
+    tools: [
+      { id: "rect", name: "Rectangle", icon: <rect x="4" y="6" width="12" height="8" stroke="currentColor" fill="none" strokeWidth="1.5" /> },
+      { id: "ellipse", name: "Ellipse / circle", icon: <ellipse cx="10" cy="10" rx="7" ry="5" stroke="currentColor" fill="none" strokeWidth="1.5" /> },
+      { id: "triangle", name: "Triangle", icon: ic("M10 4L17 16H3z") },
+      { id: "brush", name: "Brush (freehand)", icon: ic("M3 15C6 5 8 17 11 9S15 7 17 5") },
+    ],
+  },
+  {
+    id: "notes",
+    title: "Notes & markers",
+    tools: [
+      { id: "text", name: "Text note", icon: ic("M5 5H15M10 5V16") },
+      { id: "label", name: "Price label", icon: ic("M6 6H17V14H6L2 10z") },
+      { id: "arrowUp", name: "Arrow up marker", icon: ic("M10 3L16 10H12V17H8V10H4z", true) },
+      { id: "arrowDown", name: "Arrow down marker", icon: ic("M10 17L16 10H12V3H8V10H4z", true) },
+      { id: "flag", name: "Flag", icon: ic("M5 3V17M5 4H16L13 8L16 12H5") },
+    ],
+  },
+  {
+    id: "measure",
+    title: "Measure & positions",
+    tools: [
+      { id: "measure", name: "Measure (temporary)", icon: ic("M3 10H17M3 6V14M17 6V14M6 8l-3 2 3 2M14 8l3 2-3 2") },
+      { id: "pRange", name: "Price range", icon: ic("M4 5H16M4 15H16M10 5V15M8 7l2-2 2 2M8 13l2 2 2-2") },
+      { id: "dRange", name: "Date range", icon: ic("M5 4V16M15 4V16M5 10H15M7 8l-2 2 2 2M13 8l2 2-2 2") },
+      { id: "long", name: "Long position (risk / reward)", icon: ic("M3 4H17V10H3zM3 10H17V16H3z") },
+      { id: "short", name: "Short position (risk / reward)", icon: ic("M3 4H17V10H3zM3 10H17V16H3z") },
+    ],
+  },
 ];
 
 function newId() {
@@ -109,6 +191,11 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
   const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [colorOpen, setColorOpen] = useState(false);
+  const [dash, setDash] = useState(0);
+  const [stay, setStay] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const [fly, setFly] = useState<{ id: string; top: number; left: number } | null>(null);
+  const [lastIn, setLastIn] = useState<Record<string, Tool>>({});
   const [saveErr, setSaveErr] = useState(false);
   const [, setTick] = useState(0);
 
@@ -197,6 +284,7 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
       setSel(null);
       setMeasure(null);
       setColorOpen(false);
+      setFly(null);
     };
     el.addEventListener("pointerdown", down);
     return () => el.removeEventListener("pointerdown", down);
@@ -230,6 +318,9 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
         e.preventDefault();
         setAll(itemsRef.current.filter((i) => i.id !== sel), true);
         setSel(null);
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d" && sel) {
+        e.preventDefault();
+        clone();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         undo();
@@ -239,6 +330,14 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sel]);
+
+  function clone() {
+    const it = itemsRef.current.find((i) => i.id === sel);
+    if (!it) return;
+    const copy: Item = { ...it, id: newId(), pts: it.pts.map((q) => ({ t: tm.toT(tm.toL(q.t) + 4), p: q.p })) };
+    setAll([...itemsRef.current, copy], true);
+    setSel(copy.id);
+  }
 
   function undo() {
     const prev = hist.current.pop();
@@ -288,47 +387,69 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
 
   // ---- creating ------------------------------------------------------------
   function addItem(type: Kind, pts: Pt[], text?: string) {
-    const it: Item = { id: newId(), type, pts, color, width, ...(text != null ? { text } : {}) };
+    const it: Item = { id: newId(), type, pts, color, width, ...(dash ? { dash } : {}), ...(text != null ? { text } : {}) };
     setAll([...itemsRef.current, it], true);
     return it;
   }
+  const afterDraw = () => {
+    if (!stay) setTool("cursor");
+  };
   function finish(pts: Pt[]) {
-    const a = toPx(pts[0]);
-    const b = toPx(pts[1]);
+    const n = NEED[tool];
     draftRef.current = null;
     setDraft(null);
-    if (!a || !b || Math.hypot(a.x - b.x, a.y - b.y) < 4) return;
+    if (n === 0) {
+      if (pts.length < 3) return;
+    } else if (n >= 2) {
+      const a = toPx(pts[0]);
+      const b = toPx(pts[1]);
+      if (!a || !b || Math.hypot(a.x - b.x, a.y - b.y) < 4) return;
+    }
     if (tool === "measure") {
       setMeasure({ pts });
-    } else {
-      const it = addItem(tool as Kind, pts);
-      setSel(it.id);
+      setTool("cursor");
+      return;
     }
-    setTool("cursor");
+    let out = pts;
+    if (tool === "long" || tool === "short") out = [pts[0], pts[1], { t: pts[1].t, p: pts[0].p - (pts[1].p - pts[0].p) / 2 }]; // stop mirrors half the target distance (2 : 1)
+    setSel(addItem(kindOf(tool), out).id);
+    afterDraw();
+  }
+  // fixes the floating point where it is: finishes the drawing, or starts the next point
+  function fixPoint(d: { pts: Pt[] }, pt: Pt) {
+    const n = NEED[tool];
+    if (d.pts.length >= n) {
+      finish([...d.pts.slice(0, -1), pt]);
+    } else {
+      const nd = { pts: [...d.pts.slice(0, -1), pt, pt] };
+      draftRef.current = nd;
+      setDraft(nd);
+    }
   }
   function onCapDown(e: React.PointerEvent) {
     if (e.button !== 0) return;
     const pos = local(e);
     const pt = fromPx(pos.x, pos.y, true);
     if (!pt) return;
-    if (tool === "hline" || tool === "vline") {
-      setSel(addItem(tool, [pt]).id);
-      setTool("cursor");
-      return;
-    }
-    if (tool === "text") {
-      const it = addItem("text", [pt], "");
-      setEditing(it.id);
-      setSel(it.id);
-      setTool("cursor");
+    const n = NEED[tool];
+    if (n === 1) {
+      if (tool === "text") {
+        const it = addItem("text", [pt], "");
+        setEditing(it.id);
+        setSel(it.id);
+        setTool("cursor");
+        return;
+      }
+      setSel(addItem(kindOf(tool), [pt]).id);
+      afterDraw();
       return;
     }
     if (draftRef.current) {
-      finish([draftRef.current.pts[0], pt]); // second click of a click-click drawing
+      fixPoint(draftRef.current, pt); // a click-click drawing
       return;
     }
     setMeasure(null);
-    const d = { pts: [pt, pt] };
+    const d = { pts: n === 0 ? [pt] : [pt, pt] };
     draftRef.current = d;
     setDraft(d);
     downPx.current = pos;
@@ -343,13 +464,32 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
     const pt = fromPx(pos.x, pos.y, true);
     if (!pt) return;
     if (downPx.current && Math.hypot(pos.x - downPx.current.x, pos.y - downPx.current.y) > 5) moved.current = true;
-    const nd = { pts: [d.pts[0], pt] };
+    if (NEED[tool] === 0) {
+      if (!moved.current && d.pts.length === 1 && e.buttons === 0) return;
+      if (e.buttons === 0) return;
+      const last = toPx(d.pts[d.pts.length - 1]);
+      if (last && Math.hypot(last.x - pos.x, last.y - pos.y) < 3) return;
+      if (d.pts.length >= 190) return;
+      const nd = { pts: [...d.pts, pt] };
+      draftRef.current = nd;
+      setDraft(nd);
+      return;
+    }
+    const nd = { pts: [...d.pts.slice(0, -1), pt] };
     draftRef.current = nd;
     setDraft(nd);
   }
   function onCapUp() {
     const d = draftRef.current;
-    if (d && moved.current) finish(d.pts); // press-drag-release
+    if (!d) return;
+    if (NEED[tool] === 0) {
+      finish(d.pts); // brush: release ends the stroke
+      return;
+    }
+    if (moved.current) {
+      moved.current = false;
+      fixPoint(d, d.pts[d.pts.length - 1]); // press-drag-release fixes this point
+    }
   }
 
   // ---- selecting / moving / resizing ----------------------------------------
@@ -397,6 +537,7 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
 
   function pickTool(t: Tool) {
     setTool(t);
+    setFly(null);
     setDraft(null);
     draftRef.current = null;
     setMeasure(null);
@@ -407,6 +548,11 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
     setColor(c);
     setColorOpen(false);
     if (sel) setAll(itemsRef.current.map((i) => (i.id === sel ? { ...i, color: c } : i)), true);
+  }
+  function pickDash() {
+    const d = (dash + 1) % 3;
+    setDash(d);
+    if (sel) setAll(itemsRef.current.map((i) => (i.id === sel ? { ...i, dash: d } : i)), true);
   }
   function pickWidth() {
     const w = WIDTHS[(WIDTHS.indexOf(width) + 1) % WIDTHS.length];
@@ -419,59 +565,248 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
   const plotH = handle ? Math.max(0, handle.container.clientHeight - handle.chart.timeScale().height()) : 0;
   const armed = tool !== "cursor";
 
+  type XY = { x: number; y: number };
+  const xOf = (l: number) => handle!.chart.timeScale().logicalToCoordinate(l as never);
+  const yOf = (p: number) => handle!.series.priceToCoordinate(p);
+  const statLine = (p0: Pt, p1: Pt, withBars = true) => {
+    const dp = p1.p - p0.p;
+    const pct = (dp / p0.p) * 100;
+    const bs = Math.round(tm.toL(p1.t) - tm.toL(p0.t));
+    const days = Math.round((p1.t - p0.t) / 86400);
+    const sg = dp >= 0 ? "+" : "−";
+    return `${sg}${money(Math.abs(dp))} (${sg}${Math.abs(pct).toFixed(2)}%)${withBars ? `  ·  ${Math.abs(bs)} bars, ${Math.abs(days)} d` : ""}`;
+  };
+  const chip = (x: number, y: number, t: string, col: string, key?: string) => {
+    const w = t.length * 6.3 + 12;
+    return (
+      <g key={key} pointerEvents="none">
+        <rect x={x - w / 2} y={y - 10} width={w} height={20} rx={3} fill={col} />
+        <text x={x} y={y + 4} fill="#fff" fontSize={11} textAnchor="middle">
+          {t}
+        </text>
+      </g>
+    );
+  };
+  const arrowHead = (from: XY, to: XY, col: string, size = 9) => {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const bx = to.x - ux * size;
+    const by = to.y - uy * size;
+    return <polygon points={`${to.x},${to.y} ${bx - uy * size * 0.5},${by + ux * size * 0.5} ${bx + uy * size * 0.5},${by - ux * size * 0.5}`} fill={col} pointerEvents="none" />;
+  };
+
   function renderShape(it: Item, ghost = false) {
-    const px = it.pts.map(toPx);
-    if (px.some((q) => !q)) return null;
-    const [a, b] = px as { x: number; y: number }[];
-    const common = { stroke: it.color, strokeWidth: it.width, fill: "none" } as const;
+    const P = it.pts.map(toPx);
+    if (P.some((q) => !q)) return null;
+    const Q = P as XY[];
+    const a = Q[0];
+    const b = Q[1] ?? Q[0];
+    const c = Q[2] ?? b;
+    const dashArr = it.dash === 1 ? "7 5" : it.dash === 2 ? "2 4" : undefined;
+    const common = { stroke: it.color, strokeWidth: it.width, fill: "none", strokeDasharray: dashArr } as const;
     const hit = (props: Record<string, unknown>): any => ({ ...props, stroke: "transparent", strokeWidth: 12, fill: "none", pointerEvents: ghost || armed ? "none" : "stroke", style: { cursor: "move" } });
+    const K = plotW + plotH + 400;
+    const dirOf = (p: XY, q: XY) => {
+      const dx = q.x - p.x;
+      const dy = q.y - p.y;
+      const len = Math.hypot(dx, dy) || 1;
+      return { ux: dx / len, uy: dy / len };
+    };
+    const seg = (x1: number, y1: number, x2: number, y2: number, k?: string, w?: number) => (
+      <g key={k}>
+        <line x1={x1} y1={y1} x2={x2} y2={y2} {...common} {...(w ? { strokeWidth: w } : {})} />
+        <line x1={x1} y1={y1} x2={x2} y2={y2} {...hit({})} />
+      </g>
+    );
+    const fillPoly = (pts: XY[], op = 0.1) => <polygon points={pts.map((q) => `${q.x},${q.y}`).join(" ")} fill={it.color} fillOpacity={op} pointerEvents="none" />;
+    const T = it.type;
     let body: JSX.Element | null = null;
     let label: JSX.Element | null = null;
-    if (it.type === "trend" && b) {
+    if (T === "trend") body = seg(a.x, a.y, b.x, b.y);
+    else if (T === "info") {
+      body = seg(a.x, a.y, b.x, b.y);
+      label = chip((a.x + b.x) / 2, Math.min(a.y, b.y) - 16, statLine(it.pts[0], it.pts[1] ?? it.pts[0]), it.color);
+    } else if (T === "ext") {
+      const { ux, uy } = dirOf(a, b);
+      body = seg(a.x - ux * K, a.y - uy * K, a.x + ux * K, a.y + uy * K);
+    } else if (T === "ray") {
+      const { ux, uy } = dirOf(a, b);
+      body = seg(a.x, a.y, a.x + ux * K, a.y + uy * K);
+    } else if (T === "angle") {
+      const deg = (Math.atan2(a.y - b.y, b.x - a.x) * 180) / Math.PI;
       body = (
         <>
-          <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} {...common} />
-          <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} {...hit({})} />
+          {seg(a.x, a.y, b.x, b.y)}
+          <line x1={a.x} y1={a.y} x2={b.x} y2={a.y} stroke={it.color} strokeWidth={1} strokeDasharray="3 4" pointerEvents="none" />
         </>
       );
-    } else if (it.type === "ray" && b) {
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const len = Math.hypot(dx, dy) || 1;
-      const k = (plotW + plotH + 200) / len;
-      const x2 = a.x + dx * k;
-      const y2 = a.y + dy * k;
+      label = chip(b.x + (b.x >= a.x ? 28 : -28), a.y, `${deg.toFixed(1)}°`, it.color);
+    } else if (T === "arrow") {
       body = (
         <>
-          <line x1={a.x} y1={a.y} x2={x2} y2={y2} {...common} />
-          <line x1={a.x} y1={a.y} x2={x2} y2={y2} {...hit({})} />
+          {seg(a.x, a.y, b.x, b.y)}
+          {arrowHead(a, b, it.color, 8 + it.width * 2)}
         </>
       );
-    } else if (it.type === "hline") {
-      body = (
-        <>
-          <line x1={0} y1={a.y} x2={plotW} y2={a.y} {...common} />
-          <line x1={0} y1={a.y} x2={plotW} y2={a.y} {...hit({})} />
-        </>
-      );
+    } else if (T === "hray") {
+      body = seg(a.x, a.y, plotW, a.y);
       label = (
         <text x={plotW - 6} y={a.y - 4} fill={it.color} fontSize={11} textAnchor="end" style={{ pointerEvents: "none" }}>
           {money(it.pts[0].p)}
         </text>
       );
-    } else if (it.type === "vline") {
-      body = (
-        <>
-          <line x1={a.x} y1={0} x2={a.x} y2={plotH} {...common} />
-          <line x1={a.x} y1={0} x2={a.x} y2={plotH} {...hit({})} />
-        </>
+    } else if (T === "hline") {
+      body = seg(0, a.y, plotW, a.y);
+      label = (
+        <text x={plotW - 6} y={a.y - 4} fill={it.color} fontSize={11} textAnchor="end" style={{ pointerEvents: "none" }}>
+          {money(it.pts[0].p)}
+        </text>
       );
+    } else if (T === "vline") {
+      body = seg(a.x, 0, a.x, plotH);
       label = (
         <text x={a.x + 4} y={12} fill={it.color} fontSize={11} style={{ pointerEvents: "none" }}>
           {new Date(it.pts[0].t * 1000).toISOString().slice(0, 10)}
         </text>
       );
-    } else if (it.type === "rect" && b) {
+    } else if (T === "cross") {
+      body = (
+        <>
+          {seg(0, a.y, plotW, a.y, "h")}
+          {seg(a.x, 0, a.x, plotH, "v")}
+        </>
+      );
+    } else if (T === "channel") {
+      const k = (c.x - a.x) / (b.x - a.x || 1e-6);
+      const dy = c.y - (a.y + (b.y - a.y) * k);
+      body = (
+        <>
+          {fillPoly([a, b, { x: b.x, y: b.y + dy }, { x: a.x, y: a.y + dy }], 0.08)}
+          {seg(a.x, a.y, b.x, b.y, "1")}
+          {seg(a.x, a.y + dy, b.x, b.y + dy, "2")}
+          <line x1={a.x} y1={a.y + dy / 2} x2={b.x} y2={b.y + dy / 2} stroke={it.color} strokeWidth={1} strokeDasharray="4 4" pointerEvents="none" />
+        </>
+      );
+    } else if (T === "regress") {
+      const t0 = Math.min(it.pts[0].t, (it.pts[1] ?? it.pts[0]).t);
+      const t1 = Math.max(it.pts[0].t, (it.pts[1] ?? it.pts[0]).t);
+      const l0 = Math.max(0, Math.round(tm.toL(t0)));
+      const l1 = Math.min(bars.length - 1, Math.round(tm.toL(t1)));
+      const m = l1 - l0 + 1;
+      if (m < 3) body = seg(a.x, a.y, b.x, b.y);
+      else {
+        let sx = 0;
+        let sy = 0;
+        let sxy = 0;
+        let sxx = 0;
+        for (let i = 0; i < m; i++) {
+          const y = bars[l0 + i].close;
+          sx += i;
+          sy += y;
+          sxy += i * y;
+          sxx += i * i;
+        }
+        const slope = (m * sxy - sx * sy) / (m * sxx - sx * sx || 1);
+        const icpt = (sy - slope * sx) / m;
+        let ss = 0;
+        for (let i = 0; i < m; i++) ss += (bars[l0 + i].close - (icpt + slope * i)) ** 2;
+        const sd = Math.sqrt(ss / m);
+        const X0 = xOf(l0);
+        const X1 = xOf(l1);
+        const pr = (i: number, k: number) => yOf(icpt + slope * i + k * sd);
+        const pts = [pr(0, 2), pr(m - 1, 2), pr(m - 1, -2), pr(0, -2)];
+        if (X0 == null || X1 == null || pts.some((v) => v == null)) body = null;
+        else {
+          body = (
+            <>
+              {fillPoly([{ x: X0, y: pts[0]! }, { x: X1, y: pts[1]! }, { x: X1, y: pts[2]! }, { x: X0, y: pts[3]! }], 0.07)}
+              {seg(X0, pr(0, 0)!, X1, pr(m - 1, 0)!, "c")}
+              {seg(X0, pts[0]!, X1, pts[1]!, "u", Math.max(1, it.width - 1))}
+              {seg(X0, pts[3]!, X1, pts[2]!, "l", Math.max(1, it.width - 1))}
+            </>
+          );
+        }
+      }
+    } else if (T === "fork") {
+      const mid = { x: (b.x + c.x) / 2, y: (b.y + c.y) / 2 };
+      const { ux, uy } = dirOf(a, mid);
+      const far = (p: XY) => ({ x: p.x + ux * K, y: p.y + uy * K });
+      body = (
+        <>
+          {fillPoly([b, far(b), far(c), c], 0.07)}
+          {seg(a.x, a.y, far(a).x, far(a).y, "m")}
+          {seg(b.x, b.y, far(b).x, far(b).y, "b")}
+          {seg(c.x, c.y, far(c).x, far(c).y, "c")}
+          <line x1={b.x} y1={b.y} x2={c.x} y2={c.y} stroke={it.color} strokeWidth={1} strokeDasharray="3 4" pointerEvents="none" />
+        </>
+      );
+    } else if (T === "fib") {
+      const x1 = Math.min(a.x, b.x);
+      const x2 = Math.max(a.x, b.x);
+      const lv = FIB.map((L) => {
+        const price = it.pts[1].p + (it.pts[0].p - it.pts[1].p) * L;
+        return { L, price, y: yOf(price) };
+      }).filter((q) => q.y != null) as { L: number; price: number; y: number }[];
+      body = (
+        <>
+          {lv.slice(0, -1).map((q, i) => (
+            <rect key={"f" + i} x={x1} y={Math.min(q.y, lv[i + 1].y)} width={x2 - x1} height={Math.abs(lv[i + 1].y - q.y)} fill={it.color} fillOpacity={i % 2 ? 0.05 : 0.1} pointerEvents="none" />
+          ))}
+          {lv.map((q) => (
+            <g key={q.L}>
+              {seg(x1, q.y, x2, q.y, undefined, Math.max(1, it.width - 1))}
+              <text x={x1 + 4} y={q.y - 3} fill={it.color} fontSize={10.5} style={{ pointerEvents: "none" }}>
+                {q.L} ({money(q.price)})
+              </text>
+            </g>
+          ))}
+          <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={it.color} strokeWidth={1} strokeDasharray="4 4" pointerEvents="none" />
+        </>
+      );
+    } else if (T === "fibext") {
+      const [pa, pb, pc] = [it.pts[0], it.pts[1] ?? it.pts[0], it.pts[2] ?? it.pts[1] ?? it.pts[0]];
+      const x1 = Math.min(a.x, b.x, c.x);
+      const x2 = Math.max(a.x, b.x, c.x) + 90;
+      const lv = FIB_EXT.map((L) => {
+        const price = pc.p + (pb.p - pa.p) * L;
+        return { L, price, y: yOf(price) };
+      }).filter((q) => q.y != null) as { L: number; price: number; y: number }[];
+      body = (
+        <>
+          {lv.map((q) => (
+            <g key={q.L}>
+              {seg(x1, q.y, x2, q.y, undefined, Math.max(1, it.width - 1))}
+              <text x={x1 + 4} y={q.y - 3} fill={it.color} fontSize={10.5} style={{ pointerEvents: "none" }}>
+                {q.L} ({money(q.price)})
+              </text>
+            </g>
+          ))}
+          <polyline points={`${a.x},${a.y} ${b.x},${b.y} ${c.x},${c.y}`} fill="none" stroke={it.color} strokeWidth={1} strokeDasharray="4 4" pointerEvents="none" />
+        </>
+      );
+    } else if (T === "fibtime") {
+      const l0 = tm.toL(it.pts[0].t);
+      const dl = tm.toL((it.pts[1] ?? it.pts[0]).t) - l0;
+      body = (
+        <>
+          {FIB_TIME.map((f) => {
+            const x = xOf(l0 + dl * f);
+            if (x == null || x < -5 || x > plotW + 5) return null;
+            return (
+              <g key={f}>
+                {seg(x, 0, x, plotH, undefined, Math.max(1, it.width - 1))}
+                <text x={x + 3} y={12} fill={it.color} fontSize={10.5} style={{ pointerEvents: "none" }}>
+                  {f}
+                </text>
+              </g>
+            );
+          })}
+        </>
+      );
+    } else if (T === "rect") {
       const x = Math.min(a.x, b.x);
       const y = Math.min(a.y, b.y);
       const w = Math.abs(a.x - b.x);
@@ -482,32 +817,34 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
           <rect x={x} y={y} width={w} height={h} {...hit({})} />
         </>
       );
-    } else if (it.type === "fib" && b) {
-      const x1 = Math.min(a.x, b.x);
-      const x2 = Math.max(a.x, b.x);
-      const lv = FIB.map((L) => {
-        const price = it.pts[1].p + (it.pts[0].p - it.pts[1].p) * L;
-        const y = handle!.series.priceToCoordinate(price);
-        return { L, price, y };
-      }).filter((q) => q.y != null) as { L: number; price: number; y: number }[];
+    } else if (T === "ellipse") {
+      const cx = (a.x + b.x) / 2;
+      const cy = (a.y + b.y) / 2;
+      const rx = Math.abs(a.x - b.x) / 2;
+      const ry = Math.abs(a.y - b.y) / 2;
       body = (
         <>
-          {lv.slice(0, -1).map((q, i) => (
-            <rect key={"f" + i} x={x1} y={Math.min(q.y, lv[i + 1].y)} width={x2 - x1} height={Math.abs(lv[i + 1].y - q.y)} fill={it.color} fillOpacity={i % 2 ? 0.05 : 0.1} pointerEvents="none" />
-          ))}
-          {lv.map((q) => (
-            <g key={q.L}>
-              <line x1={x1} y1={q.y} x2={x2} y2={q.y} {...common} strokeWidth={Math.max(1, it.width - 1)} />
-              <line x1={x1} y1={q.y} x2={x2} y2={q.y} {...hit({})} />
-              <text x={x1 + 4} y={q.y - 3} fill={it.color} fontSize={10.5} style={{ pointerEvents: "none" }}>
-                {q.L} ({money(q.price)})
-              </text>
-            </g>
-          ))}
-          <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke={it.color} strokeWidth={1} strokeDasharray="4 4" pointerEvents="none" />
+          <ellipse cx={cx} cy={cy} rx={rx} ry={ry} {...common} fill={it.color} fillOpacity={0.12} pointerEvents="none" />
+          <ellipse cx={cx} cy={cy} rx={rx} ry={ry} {...hit({})} />
         </>
       );
-    } else if (it.type === "text") {
+    } else if (T === "triangle") {
+      const pts = `${a.x},${a.y} ${b.x},${b.y} ${c.x},${c.y}`;
+      body = (
+        <>
+          <polygon points={pts} {...common} fill={it.color} fillOpacity={0.12} pointerEvents="none" />
+          <polygon points={pts} {...hit({})} />
+        </>
+      );
+    } else if (T === "brush") {
+      const pts = Q.map((q) => `${q.x},${q.y}`).join(" ");
+      body = (
+        <>
+          <polyline points={pts} {...common} strokeLinecap="round" strokeLinejoin="round" />
+          <polyline points={pts} {...hit({})} />
+        </>
+      );
+    } else if (T === "text") {
       const t = it.text || "";
       body = t ? (
         <g onDoubleClick={() => setEditing(it.id)}>
@@ -517,6 +854,88 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
           </text>
         </g>
       ) : null;
+    } else if (T === "label") {
+      const t = money(it.pts[0].p);
+      const w = t.length * 6.6 + 12;
+      body = (
+        <g>
+          <polygon points={`${a.x},${a.y} ${a.x + 8},${a.y - 10} ${a.x + 8 + w},${a.y - 10} ${a.x + 8 + w},${a.y + 10} ${a.x + 8},${a.y + 10}`} fill={it.color} pointerEvents={ghost || armed ? "none" : "all"} style={{ cursor: "move" }} />
+          <text x={a.x + 14} y={a.y + 4} fill="#14171f" fontSize={11.5} fontWeight={600} style={{ pointerEvents: "none" }}>
+            {t}
+          </text>
+        </g>
+      );
+    } else if (T === "arrowUp" || T === "arrowDown") {
+      const s = T === "arrowUp" ? 1 : -1;
+      const pts = [[0, 0], [-9, 11 * s], [-4, 11 * s], [-4, 24 * s], [4, 24 * s], [4, 11 * s], [9, 11 * s]].map(([dx, dy]) => `${a.x + dx},${a.y + dy}`).join(" ");
+      body = <polygon points={pts} fill={it.color} stroke="#14171f" strokeWidth={0.8} pointerEvents={ghost || armed ? "none" : "all"} style={{ cursor: "move" }} />;
+    } else if (T === "flag") {
+      body = (
+        <g pointerEvents={ghost || armed ? "none" : "all"} style={{ cursor: "move" }}>
+          <rect x={a.x - 4} y={a.y - 30} width={26} height={34} fill="transparent" />
+          <line x1={a.x} y1={a.y} x2={a.x} y2={a.y - 28} stroke={it.color} strokeWidth={2} />
+          <polygon points={`${a.x},${a.y - 28} ${a.x + 20},${a.y - 22} ${a.x},${a.y - 15}`} fill={it.color} />
+        </g>
+      );
+    } else if (T === "pRange" || T === "dRange") {
+      const x = Math.min(a.x, b.x);
+      const y = Math.min(a.y, b.y);
+      const w = Math.abs(a.x - b.x);
+      const h = Math.abs(a.y - b.y);
+      const p0 = it.pts[0];
+      const p1 = it.pts[1] ?? it.pts[0];
+      const up = p1.p >= p0.p;
+      const col = T === "pRange" ? (up ? "#26a69a" : "#f23645") : it.color;
+      const cx = x + w / 2;
+      const cy = y + h / 2;
+      body = (
+        <>
+          <rect x={x} y={y} width={w} height={h} fill={col} fillOpacity={0.14} stroke={col} strokeWidth={1} pointerEvents="none" />
+          <rect x={x} y={y} width={w} height={h} {...hit({})} />
+          {T === "pRange" ? (
+            <>
+              <line x1={cx} y1={a.y} x2={cx} y2={b.y} stroke={col} strokeWidth={1.5} pointerEvents="none" />
+              {arrowHead({ x: cx, y: a.y }, { x: cx, y: b.y }, col)}
+            </>
+          ) : (
+            <>
+              <line x1={a.x} y1={cy} x2={b.x} y2={cy} stroke={col} strokeWidth={1.5} pointerEvents="none" />
+              {arrowHead({ x: a.x, y: cy }, { x: b.x, y: cy }, col)}
+            </>
+          )}
+        </>
+      );
+      label = chip(cx, up || T === "dRange" ? y - 16 : y + h + 16, T === "pRange" ? statLine(p0, p1, false) : `${Math.abs(Math.round(tm.toL(p1.t) - tm.toL(p0.t)))} bars, ${Math.abs(Math.round((p1.t - p0.t) / 86400))} days`, col);
+    } else if (T === "pos") {
+      const ep = it.pts[0].p;
+      const tp = (it.pts[1] ?? it.pts[0]).p;
+      const sp = it.pts[2]?.p ?? ep - (tp - ep) / 2;
+      const ty = yOf(tp);
+      const sy = yOf(sp);
+      const x = Math.min(a.x, b.x);
+      const w = Math.max(40, Math.abs(b.x - a.x));
+      if (ty == null || sy == null) body = null;
+      else {
+        const tPct = ((tp - ep) / ep) * 100;
+        const sPct = ((sp - ep) / ep) * 100;
+        const rr = Math.abs(tp - ep) / (Math.abs(ep - sp) || 1e-9);
+        body = (
+          <>
+            <rect x={x} y={Math.min(a.y, ty)} width={w} height={Math.abs(ty - a.y)} fill="#26a69a" fillOpacity={0.2} pointerEvents="none" />
+            <rect x={x} y={Math.min(a.y, sy)} width={w} height={Math.abs(sy - a.y)} fill="#f23645" fillOpacity={0.2} pointerEvents="none" />
+            <rect x={x} y={Math.min(a.y, ty)} width={w} height={Math.abs(ty - a.y)} {...hit({})} />
+            <rect x={x} y={Math.min(a.y, sy)} width={w} height={Math.abs(sy - a.y)} {...hit({})} />
+            {seg(x, a.y, x + w, a.y, "e", 1.5)}
+          </>
+        );
+        label = (
+          <>
+            {chip(x + w / 2, ty + (ty < a.y ? -14 : 14), `Target ${money(tp)} (${tPct >= 0 ? "+" : "−"}${Math.abs(tPct).toFixed(2)}%)`, "#26a69a", "t")}
+            {chip(x + w / 2, sy + (sy < a.y ? -14 : 14), `Stop ${money(sp)} (${sPct >= 0 ? "+" : "−"}${Math.abs(sPct).toFixed(2)}%)`, "#f23645", "s")}
+            {chip(x + w / 2, a.y, `${tp >= ep ? "Long" : "Short"}  ·  R:R ${rr.toFixed(2)}`, "#434651", "r")}
+          </>
+        );
+      }
     }
     if (!body) return null;
     const selected = sel === it.id && !ghost;
@@ -529,24 +948,22 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
       >
         {body}
         {label}
-        {selected && it.type !== "hline" && it.type !== "vline" && it.type !== "text"
-          ? px.map((q, i) =>
-              q ? (
-                <circle
-                  key={i}
-                  cx={q.x}
-                  cy={q.y}
-                  r={5}
-                  fill="#14171f"
-                  stroke={it.color}
-                  strokeWidth={2}
-                  style={{ cursor: "grab", pointerEvents: "all" }}
-                  onPointerDown={(e) => startDrag(e, it, "handle", i)}
-                  onPointerMove={onDragMove}
-                  onPointerUp={endDrag}
-                />
-              ) : null,
-            )
+        {selected && !NO_HANDLES.includes(it.type)
+          ? (T === "pos" && it.pts[2] ? [Q[0], Q[1], { x: Q[1].x, y: Q[2].y }] : Q).map((q, i) => (
+              <circle
+                key={i}
+                cx={q.x}
+                cy={q.y}
+                r={5}
+                fill="#14171f"
+                stroke={it.color}
+                strokeWidth={2}
+                style={{ cursor: "grab", pointerEvents: "all" }}
+                onPointerDown={(e) => startDrag(e, it, "handle", i)}
+                onPointerMove={onDragMove}
+                onPointerUp={endDrag}
+              />
+            ))
           : null}
       </g>
     );
@@ -611,8 +1028,8 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
             onPointerLeave={() => setHover(null)}
           />
         )}
-        {items.map((it) => renderShape(it))}
-        {draft && tool !== "measure" && renderShape({ id: "draft", type: tool as Kind, pts: draft.pts, color, width }, true)}
+        {!hidden && items.map((it) => renderShape(it))}
+        {draft && tool !== "measure" && renderShape({ id: "draft", type: kindOf(tool), pts: draft.pts, color, width, dash }, true)}
         {draft && tool === "measure" && renderMeasure(draft)}
         {measure && renderMeasure(measure)}
         {armed && hover && <circle cx={hover.x} cy={hover.y} r={3} fill={color} opacity={0.8} pointerEvents="none" />}
@@ -637,13 +1054,31 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
         />
       )}
       <div className="absolute z-20 left-1 top-8 bottom-8 overflow-y-auto grid grid-cols-2 content-start gap-0.5 p-0.5 rounded bg-[#1c2030] border border-[#2a2e39]" style={{ scrollbarWidth: "none" }}>
-        {TOOLS.map((t) => (
-          <button key={t.id} title={t.title} onClick={() => pickTool(t.id)} className={btn + (tool === t.id ? " !bg-[#2962ff] !text-white" : "")}>
-            <svg width="20" height="20" viewBox="0 0 20 20">
-              {t.icon}
-            </svg>
-          </button>
-        ))}
+        <button title="Cursor — select, move and resize drawings (Esc)" onClick={() => pickTool("cursor")} className={btn + (tool === "cursor" ? " !bg-[#2962ff] !text-white" : "")}>
+          <svg width="20" height="20" viewBox="0 0 20 20">
+            <path d="M5 3l10 6-4.5 1.2L9 15z" fill="currentColor" />
+          </svg>
+        </button>
+        {GROUPS.map((g) => {
+          const cur = g.tools.find((t) => t.id === tool);
+          const shown = cur ?? g.tools.find((t) => t.id === lastIn[g.id]) ?? g.tools[0];
+          return (
+            <button
+              key={g.id}
+              title={`${g.title} — ${shown.name}`}
+              onClick={(e) => {
+                const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                setFly(fly?.id === g.id ? null : { id: g.id, top: r.top, left: r.right + 6 });
+              }}
+              className={btn + " relative" + (cur ? " !bg-[#2962ff] !text-white" : "")}
+            >
+              <svg width="20" height="20" viewBox="0 0 20 20">
+                {shown.icon}
+              </svg>
+              <span className="absolute right-0.5 bottom-0.5 w-0 h-0 border-l-[3px] border-l-transparent border-b-[3px] border-b-current opacity-60" style={{ borderBottomWidth: 3 }} />
+            </button>
+          );
+        })}
         <div className="h-px bg-[#2a2e39] my-0.5 col-span-2" />
         <button title={magnet ? "Magnet on — points snap to the bar's open/high/low/close" : "Magnet off — click to snap points to OHLC"} onClick={() => setMagnet((m) => !m)} className={btn + (magnet ? " !bg-[#2962ff] !text-white" : "")}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -666,6 +1101,20 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
           <svg width="20" height="20" viewBox="0 0 20 20">
             <rect x="3" y={10 - width / 2} width="14" height={width} fill="currentColor" />
           </svg>
+        </button>
+        <button title="Line style: solid / dashed / dotted (also changes the selected drawing)" onClick={pickDash} className={btn}>
+          <svg width="20" height="20" viewBox="0 0 20 20">
+            <line x1="3" y1="10" x2="17" y2="10" stroke="currentColor" strokeWidth="2" strokeDasharray={dash === 0 ? undefined : dash === 1 ? "4 3" : "1 3"} />
+          </svg>
+        </button>
+        <button title={stay ? "Stay in drawing mode: on — the tool stays armed after each drawing" : "Stay in drawing mode: off — click to keep the tool armed after each drawing"} onClick={() => setStay((v) => !v)} className={btn + (stay ? " !bg-[#2962ff] !text-white" : "")}>
+          📌
+        </button>
+        <button title={hidden ? "Show all drawings" : "Hide all drawings"} onClick={() => setHidden((v) => !v)} className={btn + (hidden ? " !bg-[#2962ff] !text-white" : "")}>
+          {hidden ? "🙈" : "👁"}
+        </button>
+        <button title="Duplicate the selected drawing (Ctrl/⌘+D)" disabled={!sel} onClick={clone} className={btn + (sel ? "" : " opacity-30")}>
+          ⧉
         </button>
         <div className="h-px bg-[#2a2e39] my-0.5 col-span-2" />
         <button title="Undo (Ctrl/⌘+Z)" onClick={undo} className={btn}>
@@ -698,6 +1147,26 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
         </button>
         {saveErr && <div className="col-span-2 text-[9px] text-[#f23645] text-center leading-tight" title="The last save failed — the drawing is still here but not stored yet">not saved</div>}
       </div>
+      {fly && (
+        <div className="fixed z-50 min-w-[210px] py-1 rounded bg-[#1c2030] border border-[#2a2e39] shadow-lg" style={{ top: Math.min(fly.top, window.innerHeight - 250), left: fly.left }}>
+          <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-[#787b86]">{GROUPS.find((g) => g.id === fly.id)?.title}</div>
+          {GROUPS.find((g) => g.id === fly.id)?.tools.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => {
+                setLastIn((m) => ({ ...m, [fly.id]: t.id }));
+                pickTool(t.id);
+              }}
+              className={"w-full flex items-center gap-2.5 px-3 py-1.5 text-left text-[12.5px] hover:bg-[#2a2e39] " + (tool === t.id ? "text-white" : "text-[#d1d4dc]")}
+            >
+              <svg width="18" height="18" viewBox="0 0 20 20" className="shrink-0 text-[#b2b5be]">
+                {t.icon}
+              </svg>
+              {t.name}
+            </button>
+          ))}
+        </div>
+      )}
     </>
   );
 }

@@ -192,6 +192,9 @@ def journal_sync(conn, body, hs):
     return {"ok": True, "baseline": False, "created": len(created), "trades": created, "corporate_actions": corporate, "inbox": len(inbox), "tradebook_matched": tb_used, "tradebook_rows": sum(len(v.get("buy", [])) + len(v.get("sell", [])) for v in tb.values())}
 
 
+CHART_DRAW_TYPES = ("trend", "info", "ext", "angle", "ray", "arrow", "hray", "hline", "vline", "cross", "channel", "regress", "fork", "fib", "fibext", "fibtime", "rect", "ellipse", "triangle", "brush", "text", "label", "arrowUp", "arrowDown", "flag", "pRange", "dRange", "pos")
+
+
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not require_auth(self):
@@ -263,10 +266,10 @@ class handler(BaseHTTPRequestHandler):
             if ok:
                 for it in items:
                     pts = it.get("pts") if isinstance(it, dict) else None
-                    if not (isinstance(it.get("id"), str) and len(it["id"]) <= 40 and it.get("type") in ("trend", "ray", "hline", "vline", "rect", "fib", "text")
-                            and isinstance(pts, list) and 1 <= len(pts) <= 2 and all(isinstance(q, dict) and isinstance(q.get("t"), (int, float)) and isinstance(q.get("p"), (int, float)) for q in pts)
+                    if not (isinstance(it.get("id"), str) and len(it["id"]) <= 40 and it.get("type") in CHART_DRAW_TYPES
+                            and isinstance(pts, list) and 1 <= len(pts) <= 200 and all(isinstance(q, dict) and isinstance(q.get("t"), (int, float)) and isinstance(q.get("p"), (int, float)) for q in pts)
                             and isinstance(it.get("color"), str) and len(it["color"]) <= 20 and isinstance(it.get("width"), (int, float)) and 1 <= it["width"] <= 8
-                            and isinstance(it.get("text", ""), str) and len(it.get("text", "")) <= 300):
+                            and it.get("dash", 0) in (0, 1, 2) and isinstance(it.get("text", ""), str) and len(it.get("text", "")) <= 300):
                         ok = False
                         break
             if not ok:
