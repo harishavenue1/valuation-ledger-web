@@ -419,6 +419,24 @@ export default function Watchlist() {
     }
   }
 
+  // bulk removal: everything on the list, or just the rows the filter box is showing; one request, so nothing is lost
+  const [clearing, setClearing] = useState(false);
+  async function clearList() {
+    const targets = needle ? visibleRows.map((r) => String(r.symbol)) : [...tickers];
+    if (!targets.length) return;
+    const what = needle ? `the ${targets.length} stocks matching "${search.trim()}"` : `all ${targets.length} stocks`;
+    if (!window.confirm(`Remove ${what} from the watchlist? This cannot be undone.`)) return;
+    setClearing(true);
+    try {
+      const wl = await api.updateWatchlist("remove", targets);
+      setBundle((b) => ({ ...b, watchlist: { ...b.watchlist, tickers: wl.tickers, groups: wl.groups ?? {} } }));
+    } catch {
+      window.alert("Could not clear the list — nothing was removed. Try again.");
+    } finally {
+      setClearing(false);
+    }
+  }
+
   if (!ready) return <ScreenerLoading label="Watchlist" />;
 
   return (
@@ -433,6 +451,16 @@ export default function Watchlist() {
         >
           {refreshing ? "Refreshing…" : "🔄 Refresh"}
         </button>
+        {tickers.length > 0 && (
+          <button
+            onClick={clearList}
+            disabled={clearing}
+            className="text-xs px-2 py-1 rounded border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-50"
+            title={needle ? "Remove the stocks the filter is showing" : "Remove every stock from the watchlist"}
+          >
+            {clearing ? "Clearing…" : needle ? `🗑 Clear ${visibleRows.length} shown` : "🗑 Clear list"}
+          </button>
+        )}
       </div>
       <p className="text-xs text-slate-500 mb-4">
         Columns match the NSE Screener tab, plus a <b>Momentum</b> tag column (2026-09-13) showing which of the Momentum Screeners' own{" "}
