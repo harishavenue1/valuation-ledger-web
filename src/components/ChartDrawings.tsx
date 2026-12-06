@@ -493,9 +493,31 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
     moved.current = false;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
   }
+  // the capture layer sits over the chart, so the chart never sees the mouse: move its crosshair (and the OHLC legend) for it
+  function moveCrosshair(x: number, y: number) {
+    if (!handle || !bars.length) return;
+    const l = handle.chart.timeScale().coordinateToLogical(x);
+    const p = handle.series.coordinateToPrice(y);
+    if (l == null || p == null) return;
+    const i = Math.max(0, Math.min(bars.length - 1, Math.round(l as number)));
+    try {
+      handle.chart.setCrosshairPosition(p as number, tm.toT(i) as any, handle.series);
+    } catch {
+      // best-effort
+    }
+  }
+  function clearCrosshair() {
+    try {
+      handle?.chart.clearCrosshairPosition();
+    } catch {
+      // best-effort
+    }
+  }
+
   function onCapMove(e: React.PointerEvent) {
     const pos = local(e);
     setHover(pos);
+    moveCrosshair(pos.x, pos.y);
     const d = draftRef.current;
     if (!d) return;
     const pt = fromPx(pos.x, pos.y, true);
@@ -1096,7 +1118,10 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
             onPointerDown={onCapDown}
             onPointerMove={onCapMove}
             onPointerUp={onCapUp}
-            onPointerLeave={() => setHover(null)}
+            onPointerLeave={() => {
+              setHover(null);
+              clearCrosshair();
+            }}
             onContextMenu={(e) => {
               // right-click puts the tool down, like Esc (and drops a half-drawn shape)
               e.preventDefault();
