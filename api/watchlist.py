@@ -366,6 +366,9 @@ class handler(BaseHTTPRequestHandler):
             return
         conn = get_conn()
         try:
+            # read-modify-write of one document: take a database lock first, or tapping several stars quickly (parallel requests) loses all but one of the changes
+            with conn.cursor() as cur:
+                cur.execute("SELECT pg_advisory_xact_lock(7301)")
             data = get_meta(conn, "watchlist", {"tickers": []})
             current = data.get("tickers", [])
             groups = data.get("groups") or {}
