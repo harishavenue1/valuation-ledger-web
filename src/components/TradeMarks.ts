@@ -14,7 +14,7 @@ export interface TradeMark {
 const BUY = "#3fa37a";
 const SELL = "#c9505c";
 const AVG = "#4a8ff0";
-const FONT = "11px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+const FONT = "bold 10px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
 
 class Renderer implements IPrimitivePaneRenderer {
   constructor(private owner: TradeMarksPrimitive) {}
@@ -28,46 +28,30 @@ class Renderer implements IPrimitivePaneRenderer {
       for (const m of marks) {
         const x = ts.timeToCoordinate(m.time);
         if (x == null || x < -40 || x > mediaSize.width + 40) continue;
+        // one small round badge with a single letter: B buy, S sell, A average buy date
+        const badge = (cx: number, cy: number, color: string, letter: string, hollow = false) => {
+          ctx.beginPath();
+          ctx.arc(cx, cy, 7.5, 0, Math.PI * 2);
+          ctx.fillStyle = hollow ? "#131722" : color;
+          ctx.fill();
+          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = color;
+          ctx.stroke();
+          ctx.fillStyle = hollow ? color : "#0e1117";
+          ctx.textAlign = "center";
+          ctx.fillText(letter, cx, cy + 0.5);
+        };
         if (m.side === "AVG") {
           const y = m.price != null ? series.priceToCoordinate(m.price) : null;
           if (y == null) continue;
-          ctx.strokeStyle = AVG;
-          ctx.fillStyle = "#131722";
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.moveTo(x, y - 6);
-          ctx.lineTo(x + 6, y);
-          ctx.lineTo(x, y + 6);
-          ctx.lineTo(x - 6, y);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = AVG;
-          ctx.textAlign = "center";
-          ctx.fillText(m.label, x, y - 14);
+          badge(x, y, AVG, "A", true);
           continue;
         }
         const yHigh = series.priceToCoordinate(m.high);
         const yLow = series.priceToCoordinate(m.low);
         if (yHigh == null || yLow == null) continue;
-        const buy = m.side === "B";
-        const color = buy ? BUY : SELL;
-        const tipY = buy ? yLow + 5 : yHigh - 5; // the triangle's point touches just outside the candle
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        if (buy) {
-          ctx.moveTo(x, tipY);
-          ctx.lineTo(x + 6, tipY + 10);
-          ctx.lineTo(x - 6, tipY + 10);
-        } else {
-          ctx.moveTo(x, tipY);
-          ctx.lineTo(x + 6, tipY - 10);
-          ctx.lineTo(x - 6, tipY - 10);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.textAlign = "center";
-        ctx.fillText(m.label, x, buy ? tipY + 20 : tipY - 20);
+        if (m.side === "B") badge(x, yLow + 14, BUY, "B");
+        else badge(x, yHigh - 14, SELL, "S");
       }
     });
   }
