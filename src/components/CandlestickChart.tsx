@@ -408,17 +408,18 @@ export default function CandlestickChart({
       for (const key of ["rs_a", "rs_b"] as const) {
         const pts = bars.filter((b) => b[key] != null).map((b) => ({ time: toUnixSeconds(b.date), value: b[key] as number, color: (b[key] as number) > 0 ? "#3f9a6e" : "#c25560" }));
         if (!pts.length) continue;
-        const rsS = chart.addSeries(LineSeries, { color: "#3f9a6e", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, priceFormat: { type: "price", precision: 2, minMove: 0.01 }, autoscaleInfoProvider: (orig: () => any) => { const r = orig(); return r ? { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, 0), maxValue: Math.max(r.priceRange.maxValue, 0) } } : r; } }, paneIdx);
+        const rsS = chart.addSeries(LineSeries, { color: "#3f9a6e", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, priceFormat: { type: "price", precision: 2, minMove: 0.01 } }, paneIdx);
         rsS.setData(pts);
         rsS.createPriceLine({ price: 0, color: "#7a3b3b", lineWidth: 1, lineStyle: 0, axisLabelVisible: false, title: "" });
-        rsS.priceScale().applyOptions({ scaleMargins: { top: 0.12, bottom: 0.12 } });
+        // the chart-wide log mode must not reach these panes: RS goes negative, and on a log scale the line is crushed flat
+        rsS.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: { top: 0.12, bottom: 0.12 } });
         paneIdx++;
         subPanes++;
       }
     }
     if (subPanes > 0) {
       // every sub-pane the same modest height, the price pane keeps the rest
-      const sub = Math.max(56, Math.min(96, Math.round(fullH * (subPanes === 1 ? 0.18 : 0.13))));
+      const sub = Math.max(72, Math.min(130, Math.round(fullH * (subPanes === 1 ? 0.22 : 0.17))));
       const ps = chart.panes();
       for (let i = 1; i <= subPanes; i++) ps[i]?.setHeight(sub);
       ps[0]?.setHeight(Math.max(120, fullH - sub * subPanes));
