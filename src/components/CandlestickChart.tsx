@@ -105,6 +105,7 @@ export const DEFAULT_LINE_VISIBILITY: LineVisibility = {
   logScale: true,
 };
 
+export const LEVEL_LINE_COLOR = "rgba(74, 143, 240, 0.36)";
 export const LEVEL_COLORS: Record<string, string> = {
   h8: "#7c8594",
   h13: "#8d96a3",
@@ -428,7 +429,7 @@ export default function CandlestickChart({
       // light-blue price tag (#5194f0, dark text) on the axis.
       const isAth = lv.key === "ath";
       const s = chart.addSeries(LineSeries, {
-        color: isAth ? "#284062" : LEVEL_COLORS[lv.key] ?? "#78716c",
+        color: LEVEL_LINE_COLOR, // every horizontal level (ATH, prior highs) is thin and blue at 36%, like the average-buy line
         lineWidth: 1,
         lineStyle: isAth ? 0 : 2,
         priceLineVisible: false,
@@ -487,7 +488,7 @@ export default function CandlestickChart({
       const pl = last ? ((last / avgPrice - 1) * 100) : null;
       candleSeries.createPriceLine({
         price: avgPrice,
-        color: "rgba(74, 143, 240, 0.36)",
+        color: LEVEL_LINE_COLOR,
         lineWidth: 1,
         lineStyle: 0,
         axisLabelVisible: true,
