@@ -31,7 +31,6 @@ const LINE_TOGGLES: { key: keyof LineVisibility; label: string }[] = [
   { key: "smLines", label: "SmartMoney Lines (EMA10/EMA20/Trend)" },
   { key: "smChannel", label: "SmartMoney Channel" },
   { key: "volume", label: "Volume" },
-  { key: "rsi", label: "RSI pane" },
   { key: "rs", label: "Relative Strength panes (vs Nifty 500)" },
   { key: "avgBuy", label: "My average buy price" },
   { key: "tradeMarks", label: "My buys & sells (ledger)" },
@@ -693,10 +692,6 @@ export default function PortfolioCharts() {
             <span>
               <span className="inline-block w-2 h-2 rounded-full bg-orange-500 mr-1" />
               QB Trail (34{sfx}) {fmtNum(last.qb_trail, 2)}
-            </span>
-            <span>
-              <span className="inline-block w-2 h-2 rounded-full bg-violet-600 mr-1" />
-              RSI14 {fmtNum(last.rsi14, 1)}
             </span>
             {lineVisibility.rs !== false && (
               <>
