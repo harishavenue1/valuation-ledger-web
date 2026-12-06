@@ -61,21 +61,21 @@ export interface IndStyle {
 }
 
 export const DEFAULT_STYLE: IndStyle = {
-  ema1: "#d4aa00",
-  ema2: "#94a3b8",
-  ema3: "#3f6a50",
-  smTrend0: "#f59e0b",
-  smTrend1: "#0d9488",
-  smTrend2: "#7f1d1d",
+  ema1: "#8f7a14",
+  ema2: "#6d7684",
+  ema3: "#35573f",
+  smTrend0: "#a8761a",
+  smTrend1: "#1f6f68",
+  smTrend2: "#6b2a2a",
   smChannel: "#808080",
-  qbBuy: { on: true, color: "#78bf7d", shape: "triUp", pos: "below" },
-  mltisBuy: { on: true, color: "#3b9eac", shape: "triUp", pos: "above" },
-  qbSell: { on: true, color: "#dc2626", shape: "triDown", pos: "above" },
-  mltisSell: { on: true, color: "#8a6a3d", shape: "cross", pos: "above" },
-  smEntry: { on: true, color: "#2f7c77" },
+  qbBuy: { on: true, color: "#57905b", shape: "triUp", pos: "below" },
+  mltisBuy: { on: true, color: "#2f7584", shape: "triUp", pos: "above" },
+  qbSell: { on: true, color: "#9c3b3b", shape: "triDown", pos: "above" },
+  mltisSell: { on: true, color: "#7a5c34", shape: "cross", pos: "above" },
+  smEntry: { on: true, color: "#2a6a66" },
   smSell: { on: true, color: "#5a4830" },
-  smClose: { on: true, color: "#f97316" },
-  ext: { on: true, color: "#6d28d9" },
+  smClose: { on: true, color: "#b0622a" },
+  ext: { on: true, color: "#5b3b9a" },
 };
 
 export interface IndSettings {
@@ -87,7 +87,7 @@ export interface IndSettings {
 
 export const DEFAULT_IND: IndSettings = { inputs: DEFAULT_INPUTS, style: DEFAULT_STYLE, vis: { d: true, w: true, m: true }, hidden: false };
 
-const KEY = "chartIndicator1";
+const KEY = "chartIndicator2"; // v2: the colours were toned down, so older saved palettes are not carried over
 
 export function loadInd(): IndSettings {
   try {

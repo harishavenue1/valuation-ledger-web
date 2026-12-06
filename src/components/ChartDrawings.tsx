@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IChartApi, ISeriesApi } from "lightweight-charts";
 import { api, ChartBar } from "../lib/api";
+import { CloseIcon, CopyIcon, EyeIcon, PinIcon, TrashIcon, UndoIcon } from "./icons";
 
 // 2026-12-06 ("can charts page be added with drawing tools as its on trading
 // view") — a TradingView-style drawing layer over the candlestick chart.
@@ -35,7 +36,7 @@ interface Item {
   dash?: number; // 0 solid, 1 dashed, 2 dotted
 }
 
-const COLORS = ["#ffb300", "#2962ff", "#26a69a", "#f23645", "#ffffff", "#ab47bc", "#00bcd4", "#9e9e9e"];
+const COLORS = ["#d9a23a", "#4a78d9", "#3f9a8f", "#c9505c", "#c8ccd4", "#9566a8", "#4aa3b0", "#8a8f99"];
 const WIDTHS = [1, 2, 3, 4];
 const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 const FIB_EXT = [0, 0.382, 0.618, 1, 1.272, 1.618, 2.618];
@@ -1154,17 +1155,17 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
           </svg>
         </button>
         <button title={stay ? "Stay in drawing mode: on — the tool stays armed after each drawing" : "Stay in drawing mode: off — click to keep the tool armed after each drawing"} onClick={() => setStay((v) => !v)} className={btn + (stay ? " !bg-[#2962ff] !text-white" : "")}>
-          📌
+          <PinIcon />
         </button>
         <button title={hidden ? "Show all drawings" : "Hide all drawings"} onClick={() => setHidden((v) => !v)} className={btn + (hidden ? " !bg-[#2962ff] !text-white" : "")}>
-          {hidden ? "🙈" : "👁"}
+          <EyeIcon off={hidden} />
         </button>
         <button title="Duplicate the selected drawing (Ctrl/⌘+D)" disabled={!sel} onClick={clone} className={btn + (sel ? "" : " opacity-30")}>
-          ⧉
+          <CopyIcon />
         </button>
         <div className="h-px bg-[#2a2e39] my-0.5 col-span-2" />
         <button title="Undo (Ctrl/⌘+Z)" onClick={undo} className={btn}>
-          ↶
+          <UndoIcon />
         </button>
         <button
           title="Delete the selected drawing (Delete key)"
@@ -1176,7 +1177,7 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
           }}
           className={btn + (sel ? "" : " opacity-30")}
         >
-          🗑
+          <TrashIcon />
         </button>
         <button
           title="Remove every drawing on this stock"
@@ -1189,7 +1190,7 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
           }}
           className={btn + (items.length ? "" : " opacity-30")}
         >
-          ✕
+          <CloseIcon />
         </button>
         {saveErr && <div className="col-span-2 text-[9px] text-[#f23645] text-center leading-tight" title="The last save failed — the drawing is still here but not stored yet">not saved</div>}
       </div>

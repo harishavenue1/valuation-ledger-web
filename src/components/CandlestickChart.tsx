@@ -137,8 +137,8 @@ const VOL_DOWN = "#752e33";
 const EMA1_COLOR = "#d4aa00"; // Pine's own EMA1 color
 const EMA2_COLOR = "#94a3b8"; // Pine's own EMA2 (#dee3e7) is too light for a white background here
 const SLOW_EMA_COLOR = "#3f6a50"; // muted green like the TradingView layout // Pine's own EMA3/slow color
-const QB_UPPER_COLOR = "#0ea5e9"; // sky-500 — quantBollinger upper band
-const QB_TRAIL_COLOR = "#f97316"; // orange-500 — quantBollinger 34W trail
+const QB_UPPER_COLOR = "#2b7aa3"; // sky-500 — quantBollinger upper band
+const QB_TRAIL_COLOR = "#a8602a"; // orange-500 — quantBollinger 34W trail
 const SM_TREND_COLOR = "#0d9488"; // teal-600 — Pine's own smLineColor when dir==1, close enough as a fixed color
 const SM_FAST1_COLOR = "#a855f7"; // purple-500
 const SM_FAST2_COLOR = "#ec4899"; // pink-500

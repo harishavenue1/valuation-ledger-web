@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useData, useScreeners } from "../App";
 import { api, ApiError, ChartResponse } from "../lib/api";
 import { prefetchDrawings } from "../components/ChartDrawings";
+import { EyeIcon } from "../components/icons";
 import IndicatorSettings from "../components/IndicatorSettings";
 import { IndSettings, loadInd, ribbonLens, saveInd, serverInputs } from "../lib/indicator";
 import CandlestickChart, { DEFAULT_LINE_VISIBILITY, LEVEL_COLORS, LineVisibility, visibleLevels } from "../components/CandlestickChart";
@@ -431,10 +432,10 @@ export default function PortfolioCharts() {
                   setInd(next);
                   saveInd(next);
                 }}
-                className="px-2 py-1 border-l border-slate-300 hover:bg-slate-100"
+                className="px-2 py-1 border-l border-slate-300 hover:bg-slate-100 flex items-center"
                 title={ind.hidden ? "Show the indicator" : "Hide the indicator (candles and volume stay)"}
               >
-                {ind.hidden ? "🙈" : "👁"}
+                <EyeIcon off={ind.hidden} size={16} />
               </button>
             </div>
             <div className="relative">
