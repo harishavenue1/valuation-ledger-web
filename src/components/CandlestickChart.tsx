@@ -401,7 +401,7 @@ export default function CandlestickChart({
     const fullH = chart.paneSize(0).height; // before any sub-pane exists: the whole plot height
     let subPanes = 0;
 
-    // Relative Strength vs the Nifty 500 (bharatTrader's indicator), twice: two look-back periods in weeks, each in its own pane
+    // Relative Strength vs the Nifty 500 (bharatTrader's indicator), twice: two look-back periods in bars, each in its own pane
     // under the RSI. The line is green above zero and red below (the script's "toggle colour on crossovers"), with a zero line.
     if (lines.rs !== false) {
       let paneIdx = 1;

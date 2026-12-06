@@ -6217,7 +6217,7 @@ CHART_IND_DEFAULTS = {
     "bbLen": 55, "bbSd": 3.7, "trailLen": 34,
     "d1": 21, "d2": 51, "d3": 222, "w1": 12, "w2": 21, "w3": 33, "m1": 12, "m2": 24, "m3": 36,
     "rsiLen": 14, "rsiThr": 66, "sm1": 10, "sm2": 20, "smSma": 40, "smMult": 0.618, "smAny": 0,
-    "rsA": 16, "rsB": 52,  # Relative Strength vs the Nifty 500: the two look-back periods, in weeks
+    "rsA": 16, "rsB": 52,  # Relative Strength vs the Nifty 500: the two look-back periods, in bars of the chart timeframe
 }
 CHART_IND_LIMITS = {  # (min, max) per input
     "bbLen": (5, 300), "bbSd": (0.5, 10), "trailLen": (2, 300), "rsiLen": (2, 100), "rsiThr": (1, 99),
