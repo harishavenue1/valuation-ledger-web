@@ -12,7 +12,7 @@ import { useWatchlist } from "../lib/useWatchlist";
 const rsCell = (v: number | null | undefined) => (v == null ? <span className="text-slate-300">—</span> : <span className={v > 0 ? "text-emerald-600 font-semibold" : "text-red-500"}>{v > 0 ? "+" : ""}{fmtNum(v / 100, 2)}</span>);
 
 // the Technical page's own columns (same definitions, same order), with the three Relative Strength columns and the verdict slotted in after RS 3M / RS Δ4W
-const KEEP = ["symbol", "sector", "price", "rs_3m", "rs_chg_4w", "change_pct", "w_pct_1w", "w_pct_1m", "pct_3m", "pct_from_ath", "pct_from_52w_high", "status", "market_cap_cr"];
+const KEEP = ["symbol", "price", "rs_3m", "rs_chg_4w", "change_pct", "w_pct_1w", "w_pct_1m", "pct_3m", "pct_from_ath", "pct_from_52w_high", "status", "market_cap_cr"];
 const COLS: Col[] = (() => {
   const base = KEEP.map((k) => TECH_COLS.find((c) => c.key === k)!).filter(Boolean);
   const rs = (key: string, label: string, weeks: string): Col => ({
