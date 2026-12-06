@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useData, useScreeners } from "../App";
 import { api, ApiError, ChartResponse } from "../lib/api";
+import { prefetchDrawings } from "../components/ChartDrawings";
 import CandlestickChart, { DEFAULT_LINE_VISIBILITY, LEVEL_COLORS, LineVisibility, visibleLevels } from "../components/CandlestickChart";
 import { MethodologyNote, Signed, fmtNum } from "../components/ScreenerTable";
 import { buildTechMom } from "../lib/techMom";
@@ -60,6 +61,17 @@ const RANGES: { key: "6mo" | "1y" | "2y" | "5y"; label: string }[] = [
   { key: "2y", label: "2Y" },
   { key: "5y", label: "5Y" },
 ];
+
+// Chart responses kept for the session: the same stock/range/timeframe opens instantly and its neighbours are fetched ahead.
+const chartCache = new Map<string, { at: number; res: Awaited<ReturnType<typeof api.getChartData>> }>();
+const chartKey = (sy: string, range: string, tf: string) => `${sy}|${range}|${tf}`;
+function loadChart(sy: string, range: "6mo" | "1y" | "2y" | "5y", tf: "d" | "w" | "m") {
+  return api.getChartData(sy, range, tf).then((res) => {
+    if (chartCache.size > 80) chartCache.delete(chartCache.keys().next().value as string);
+    chartCache.set(chartKey(sy, range, tf), { at: Date.now(), res });
+    return res;
+  });
+}
 
 export default function PortfolioCharts() {
   const { bundle } = useData();
@@ -265,15 +277,21 @@ export default function PortfolioCharts() {
   useEffect(() => {
     if (!symbol) return;
     let cancelled = false;
-    setLoading(true);
     setError("");
-    api
-      .getChartData(symbol, range, tf)
+    prefetchDrawings(symbol); // fetched alongside the chart, not after it
+    // a stock seen in the last few minutes (or prefetched as a neighbour in the list) opens at once
+    const hit = chartCache.get(chartKey(symbol, range, tf));
+    if (hit) {
+      setData(hit.res);
+      setLoading(false);
+      if (Date.now() - hit.at < 5 * 60_000) return;
+    } else setLoading(true);
+    loadChart(symbol, range, tf)
       .then((res) => {
         if (!cancelled) setData(res);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof ApiError ? e.message : String(e));
+        if (!cancelled && !hit) setError(e instanceof ApiError ? e.message : String(e));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -282,6 +300,15 @@ export default function PortfolioCharts() {
       cancelled = true;
     };
   }, [symbol, range, tf]);
+
+  // once this chart is up, warm the next and previous stocks in the list so ↑/↓ browsing is instant
+  useEffect(() => {
+    if (loading || currentIndex < 0) return;
+    const near = [1, -1, 2, -2].map((d) => sortedHoldings[currentIndex + d]?.symbol).filter(Boolean) as string[];
+    const t = window.setTimeout(() => near.forEach((sy) => chartCache.has(chartKey(sy, range, tf)) || loadChart(sy, range, tf).catch(() => {})), 400);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, symbol, range, tf, currentIndex]);
 
   const bars = data?.bars ?? [];
   // an anchor older than the loaded bars needs more history: widen to 5Y
@@ -294,7 +321,8 @@ export default function PortfolioCharts() {
   const prev = bars[bars.length - 2];
   const weekChangePct = last && prev ? ((last.close - prev.close) / prev.close) * 100 : null;
 
-  if (!holdingsReady) return <div className="text-sm text-slate-400 text-center py-16">Loading the lists…</div>;
+  // a stock in the address opens without waiting for the lists; only the bare /portfolio-charts page needs them to pick one
+  if (!holdingsReady && !symbol) return <div className="text-sm text-slate-400 text-center py-16">Loading the lists…</div>;
 
   return (
     <div className="flex gap-4" style={{ height: "calc(100vh - 130px)" }}>

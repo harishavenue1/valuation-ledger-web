@@ -6195,7 +6195,23 @@ CHART_SM_TREND_LEN = 40
 CHART_SM_RANGE_MULT = 0.618
 
 
+_CHART_YAHOO_CACHE = {}  # (ticker, interval) -> (fetched_at, rows): Yahoo only supplies the OLD bars (the NSE store covers the recent ones), so 6 hours is plenty
+_CHART_RESULT_CACHE = {}  # (symbol, range, tf) -> (computed_at, chart): the finished payload, 5 minutes
+
+
 def _chart_fetch_weekly_bars(yahoo_ticker, interval="1wk"):
+    hit = _CHART_YAHOO_CACHE.get((yahoo_ticker, interval))
+    if hit and time.time() - hit[0] < 6 * 3600:
+        return list(hit[1])
+    rows = _chart_fetch_weekly_bars_live(yahoo_ticker, interval)
+    if rows:
+        if len(_CHART_YAHOO_CACHE) > 400:
+            _CHART_YAHOO_CACHE.pop(next(iter(_CHART_YAHOO_CACHE)))
+        _CHART_YAHOO_CACHE[(yahoo_ticker, interval)] = (time.time(), list(rows))
+    return rows
+
+
+def _chart_fetch_weekly_bars_live(yahoo_ticker, interval="1wk"):
     """[(timestamp, open, high, low, close, volume), ...] ~5y of weekly
     bars, oldest first, or None. Same query1.finance.yahoo.com/v8
     endpoint every other per-symbol fetch in this file uses, kept here
@@ -6325,6 +6341,19 @@ def _chart_merge_store(symbol, rows, tf="w"):
 
 
 def _run_chart_data(symbol, range_param, tf="w"):
+    key = (symbol, range_param, tf)
+    hit = _CHART_RESULT_CACHE.get(key)
+    if hit and time.time() - hit[0] < 300:
+        return hit[1]
+    chart = _run_chart_data_uncached(symbol, range_param, tf)
+    if chart is not None:
+        if len(_CHART_RESULT_CACHE) > 300:
+            _CHART_RESULT_CACHE.pop(next(iter(_CHART_RESULT_CACHE)))
+        _CHART_RESULT_CACHE[key] = (time.time(), chart)
+    return chart
+
+
+def _run_chart_data_uncached(symbol, range_param, tf="w"):
     """tf: "d" daily, "w" weekly (the account's own timeframe — all three signal
     systems are weekly in the Pine script, so markers are weekly-only), "m"
     monthly (aggregated from the weekly series)."""

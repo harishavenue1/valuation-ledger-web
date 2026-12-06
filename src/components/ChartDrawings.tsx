@@ -82,6 +82,21 @@ function timeMap(bars: ChartBar[]) {
 
 const money = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+// drawings are fetched once per stock and kept: reopening a stock (or switching D/W/M, which rebuilds the chart) is instant, and every edit updates the copy
+const drawCache = new Map<string, Promise<{ items: Item[] }>>();
+function loadDrawings(key: string) {
+  let p = drawCache.get(key);
+  if (!p) {
+    p = api.getChartDrawings(key) as Promise<{ items: Item[] }>;
+    p.catch(() => drawCache.delete(key));
+    drawCache.set(key, p);
+  }
+  return p;
+}
+export function prefetchDrawings(key: string) {
+  loadDrawings(key).catch(() => {});
+}
+
 export default function ChartDrawings({ handle, drawKey, bars }: { handle: ChartHandle | null; drawKey: string; bars: ChartBar[] }) {
   const [items, setItems] = useState<Item[]>([]);
   const [tool, setTool] = useState<Tool>("cursor");
@@ -114,6 +129,7 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
     window.clearTimeout(timer.current);
     if (!dirty.current) return;
     dirty.current = false;
+    drawCache.set(keyRef.current, Promise.resolve({ items: itemsRef.current }));
     api
       .saveChartDrawings(keyRef.current, itemsRef.current)
       .then(() => setSaveErr(false))
@@ -123,6 +139,7 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
     if (pushHistory) hist.current = [...hist.current.slice(-49), itemsRef.current];
     itemsRef.current = next;
     setItems(next);
+    drawCache.set(keyRef.current, Promise.resolve({ items: next }));
     dirty.current = true;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(flush, 700);
@@ -138,8 +155,7 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
     setEditing(null);
     hist.current = [];
     let live = true;
-    api
-      .getChartDrawings(drawKey)
+    loadDrawings(drawKey)
       .then((r) => {
         if (!live) return;
         itemsRef.current = r.items || [];
