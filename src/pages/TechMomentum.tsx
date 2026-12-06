@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useData, useScreeners } from "../App";
 import { rsTone } from "../lib/rsRating";
-import { Col, fmtNum, GenericTable, ScreenerLoading, Signed } from "../components/ScreenerTable";
+import { Col, fmtNum, GenericTable, PriceLink, ScreenerLoading, Signed } from "../components/ScreenerTable";
 
 // 2026-12-06 — "we have ready technicals with RS value and Momentum with Ranks, lets have one more page with Mix of Tech+Mom, list all the Mom stocks with RS
 // value from Tech page". Every stock the Sharpe Momentum ranking passes (key sharpeMomentum) joined, by symbol, to its row on the Technical page (key chartistRs,
@@ -16,6 +16,7 @@ const COLS: Col[] = (() => {
       <a href={tv(r.symbol)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="font-medium text-indigo-700 hover:underline" title={`Open ${r.symbol} on TradingView`}>{r.symbol} ↗{r.mine ? <span className="ml-1 text-emerald-600" title="You hold it">●</span> : null}</a>) },
     { w: 11, key: "name", label: "Name", align: "left" },
     { w: 8, key: "sector", label: "Sector", align: "left" },
+    { w: 5, key: "price", label: "Price", title: "Last close (the date of the momentum ranking); click to open the chart on TradingView", render: (r) => <PriceLink symbol={r.symbol} value={r.price} /> },
     { w: 6.5, key: "zone", label: "Zone", align: "left", title: "Momentum zone: Top 30 = the strategy buys it; Hold zone (31-75) = kept if already held", render: (r) => <span className={`text-[11px] px-1.5 py-0.5 rounded-full border whitespace-nowrap ${ZONE[r.zone] ?? ""}`}>{r.zone}</span> },
     { w: 4.4, key: "mom_rank", label: "Mom #", title: "Rank on the Sharpe Momentum page (12-month return / volatility)", render: (r) => <span className="font-semibold">{r.mom_rank}</span> },
     { w: 4.6, key: "sharpe", label: "Sharpe", title: "12-month return divided by volatility (the Momentum page's score)", render: (r) => fmtNum(r.sharpe, 2) },
