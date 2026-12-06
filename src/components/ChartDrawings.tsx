@@ -41,6 +41,7 @@ interface Item {
 
 const COLORS = ["#d9a23a", "#4a78d9", "#3f9a8f", "#c9505c", "#c8ccd4", "#9566a8", "#4aa3b0", "#8a8f99"];
 const WIDTHS = [1, 2, 3, 4];
+const LINE_OPACITY = 0.36; // drawn lines sit quietly over the candles; the one you have selected is shown at full strength
 const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 const FIB_EXT = [0, 0.382, 0.618, 1, 1.272, 1.618, 2.618];
 const FIB_TIME = [0, 1, 2, 3, 5, 8, 13, 21, 34, 55];
@@ -203,7 +204,7 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
   const [items, setItems] = useState<Item[]>([]);
   const [tool, setTool] = useState<Tool>("cursor");
   const [color, setColor] = useState(COLORS[0]);
-  const [width, setWidth] = useState(2);
+  const [width, setWidth] = useState(1);
   const hlineSaved = useRef<{ color: string; width: number } | null>(null);
   const [magnet, setMagnet] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
@@ -657,7 +658,7 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
     const b = Q[1] ?? Q[0];
     const c = Q[2] ?? b;
     const dashArr = it.dash === 1 ? "7 5" : it.dash === 2 ? "2 4" : undefined;
-    const common = { stroke: it.color, strokeWidth: it.width, fill: "none", strokeDasharray: dashArr } as const;
+    const common = { stroke: it.color, strokeWidth: it.width, strokeOpacity: it.id === sel ? 1 : LINE_OPACITY, fill: "none", strokeDasharray: dashArr } as const;
     const hit = (props: Record<string, unknown>): any => ({ ...props, stroke: "transparent", strokeWidth: 12, fill: "none", pointerEvents: ghost || armed ? "none" : "stroke", style: { cursor: "move" } });
     const K = plotW + plotH + 400;
     const dirOf = (p: XY, q: XY) => {
