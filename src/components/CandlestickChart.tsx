@@ -487,12 +487,12 @@ export default function CandlestickChart({
       const pl = last ? ((last / avgPrice - 1) * 100) : null;
       candleSeries.createPriceLine({
         price: avgPrice,
-        color: "#d9a23a",
+        color: "#4a8ff0",
         lineWidth: 1,
-        lineStyle: 2,
+        lineStyle: 0,
         axisLabelVisible: true,
-        axisLabelColor: "#7a5a1c",
-        axisLabelTextColor: "#ffe9b0",
+        axisLabelColor: "#1f4f9e",
+        axisLabelTextColor: "#e3eeff",
         title: pl == null ? "My avg" : `My avg ${pl >= 0 ? "+" : ""}${pl.toFixed(1)}%`,
       });
     }
