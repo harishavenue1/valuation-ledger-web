@@ -487,7 +487,7 @@ export default function CandlestickChart({
       const pl = last ? ((last / avgPrice - 1) * 100) : null;
       candleSeries.createPriceLine({
         price: avgPrice,
-        color: "#4a8ff0",
+        color: "rgba(74, 143, 240, 0.36)",
         lineWidth: 1,
         lineStyle: 0,
         axisLabelVisible: true,
