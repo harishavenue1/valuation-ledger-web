@@ -25,7 +25,7 @@ const COLS: Col[] = (() => {
   };
   const at = (k: string) => base.findIndex((c) => c.key === k) + 1;
   const cols = [...base];
-  cols.splice(at("rs_chg_4w"), 0, rs("rs_16w", "RS 16W", "16"), rs("rs_52w", "RS 52W", "52"), verdict);
+  cols.splice(at("rs_chg_4w"), 0, rs("rs_16w", "RS 16W", "16"), rs("rs_33w", "RS 33W", "33"), rs("rs_52w", "RS 52W", "52"), verdict);
   // the text columns (symbol, name, sector) get a wider, equal share; every numeric column below shares one equal width
   const TEXT = new Set(["symbol", "sector"]);
   const wt = (c: Col) => (TEXT.has(c.key) ? 2.4 : 1);
