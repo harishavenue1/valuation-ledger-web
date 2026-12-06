@@ -15,7 +15,7 @@ export interface IndInputs {
   rsiLow: number; // the RSI pane's lower dashed level
   sm1: number; sm2: number; smSma: number; smMult: number; // SmartMoney
   smAny: boolean; // show SmartMoney shapes on any timeframe
-  rsA: number; // Relative Strength vs Nifty 500: look-back periods in weeks (scaled to the chart's timeframe)
+  rsA: number; // Relative Strength vs Nifty 500: look-back in bars of whatever timeframe the chart is on (the Pine script's plain numeric Period)
   rsB: number;
 }
 

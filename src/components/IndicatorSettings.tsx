@@ -143,8 +143,8 @@ export default function IndicatorSettings({
                 <NumRow label="RSI threshold" v={I.rsiThr} set={(n) => inp("rsiThr", n)} />
               </Group>
               <Group title="Relative Strength vs Nifty 500 (two panes)">
-                <NumRow label="RS period 1 (weeks)" v={I.rsA} set={(n) => inp("rsA", n)} />
-                <NumRow label="RS period 2 (weeks)" v={I.rsB} set={(n) => inp("rsB", n)} />
+                <NumRow label="RS period 1 (bars)" v={I.rsA} set={(n) => inp("rsA", n)} />
+                <NumRow label="RS period 2 (bars)" v={I.rsB} set={(n) => inp("rsB", n)} />
               </Group>
               <Group title="Extension alert">
                 <NumRow label="Slow EMA extension threshold (%)" v={I.extPct} set={(n) => inp("extPct", n)} />

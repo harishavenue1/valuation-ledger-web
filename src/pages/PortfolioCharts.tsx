@@ -697,11 +697,11 @@ export default function PortfolioCharts() {
               <>
                 <span>
                   <span className="inline-block w-2 h-2 rounded-full bg-teal-600 mr-1" />
-                  RS {ind.inputs.rsA}W vs N500 {fmtNum((last as any).rs_a, 2)}
+                  RS {ind.inputs.rsA} vs N500 {fmtNum((last as any).rs_a, 2)}
                 </span>
                 <span>
                   <span className="inline-block w-2 h-2 rounded-full bg-teal-600 mr-1" />
-                  RS {ind.inputs.rsB}W vs N500 {fmtNum((last as any).rs_b, 2)}
+                  RS {ind.inputs.rsB} vs N500 {fmtNum((last as any).rs_b, 2)}
                 </span>
               </>
             )}

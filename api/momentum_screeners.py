@@ -6375,14 +6375,14 @@ def _chart_bench_closes(tf):
     return ([p[0] for p in pts], [p[1] for p in pts]) if pts else None
 
 
-def _chart_rs_series(times, closes, bench, weeks, tf):
-    """The Relative Strength indicator (bharatTrader): (stock / stock[L]) / (bench / bench[L]) - 1, L = the period in bars of this timeframe."""
+def _chart_rs_series(times, closes, bench, period):
+    """The Relative Strength indicator (bharatTrader): (stock / stock[L]) / (bench / bench[L]) - 1, L = the Period input, a plain number of bars on whatever timeframe the chart is on (no week conversion)."""
     import bisect
 
     if not bench:
         return [None] * len(closes)
     bt, bc = bench
-    L = max(1, int(round(weeks * {"d": 5, "w": 1, "m": 1 / 4.33}[tf])))
+    L = max(1, int(period))
     b = []
     for t in times:
         k = bisect.bisect_right(bt, t) - 1  # the latest benchmark bar on or before this one
@@ -6467,8 +6467,8 @@ def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
     rsi_series = _val_rsi_series(pd.Series(closes), int(ind["rsiLen"]))
     rsi = [round(float(v), 2) if pd.notna(v) else None for v in rsi_series]
     bench = _chart_bench_closes(tf)
-    rs_a = _chart_rs_series([r[0] for r in rows], closes, bench, ind["rsA"], tf)
-    rs_b = _chart_rs_series([r[0] for r in rows], closes, bench, ind["rsB"], tf)
+    rs_a = _chart_rs_series([r[0] for r in rows], closes, bench, ind["rsA"])
+    rs_b = _chart_rs_series([r[0] for r in rows], closes, bench, ind["rsB"])
 
     # Guard on slow_ema (33W, the longest warmup of the three ribbon
     # lengths) — once it's non-None, ema1/ema2 (shorter periods,
