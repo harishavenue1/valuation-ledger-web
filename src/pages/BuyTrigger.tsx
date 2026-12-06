@@ -1,42 +1,38 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { useData, useScreeners } from "../App";
-import { rsTone } from "../lib/rsRating";
-import { Col, fmtNum, GenericTable, PriceLink, ScreenerLoading, Signed } from "../components/ScreenerTable";
+import { Col, fmtNum, GenericTable, ScreenerLoading } from "../components/ScreenerTable";
+import { COLS as TECH_COLS } from "./ChartistScanner";
 import { useWatchlist } from "../lib/useWatchlist";
 
 // 2026-12-06 — "add one page for buyTrigger with RS relative strength over CNX500, if periods 16, 33, 52 all above 0".
 // bharatTrader's Relative Strength indicator, (stock / stock[L]) / (Nifty 500 / Nifty 500[L]) - 1, at L = 16, 33 and 52 weeks. The Technical page's
 // scan computes it for every stock (chartistRs rows: rs_16w / rs_33w / rs_52w, in %); a stock is a buy trigger when all three are above zero,
 // i.e. it has beaten the Nifty 500 over the short, medium and long look-back at once. Nothing is computed in the browser.
-const tv = (s: string) => `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(s)}&interval=W`;
 const rsCell = (v: number | null | undefined) => (v == null ? <span className="text-slate-300">—</span> : <span className={v > 0 ? "text-emerald-600 font-semibold" : "text-red-500"}>{v > 0 ? "+" : ""}{fmtNum(v, 1)}</span>);
 
+// the Technical page's own columns (same definitions, same order), with the three Relative Strength columns and the verdict slotted in after RS 3M / RS Δ4W
+const KEEP = ["symbol", "name", "sector", "price", "rs_3m", "rs_chg_4w", "change_pct", "w_pct_1w", "w_pct_1m", "pct_3m", "pct_from_ath", "pct_from_52w_high", "ath_price", "status", "market_cap_cr", "turnover_30d_cr"];
 const COLS: Col[] = (() => {
-  const W: (Col & { w: number })[] = [
-    { w: 8, key: "symbol", label: "Symbol", align: "left", render: (r) => (
-      <a href={tv(r.symbol)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="font-medium text-indigo-700 hover:underline" title={`Open ${r.symbol} on TradingView`}>{r.symbol} ↗{r.mine ? <span className="ml-1 text-emerald-600" title="You hold it">●</span> : null}</a>) },
-    { w: 2.6, key: "chart", label: "Chart", title: "Open this stock in the Charts page (its two Relative Strength panes show the same numbers)", render: (r) => <Link to={`/portfolio-charts/${encodeURIComponent(r.symbol)}?list=technical`} onClick={(e) => e.stopPropagation()} className="text-indigo-600 hover:underline">📈</Link> },
-    { w: 12, key: "name", label: "Name", align: "left" },
-    { w: 9, key: "sector", label: "Sector", align: "left" },
-    { w: 5.5, key: "price", label: "Price", title: "Last close; click to open the chart on TradingView", render: (r) => <PriceLink symbol={r.symbol} value={r.price} /> },
-    { w: 6, key: "market_cap_cr", label: "Mcap (Cr)", render: (r) => (r.market_cap_cr == null ? "—" : fmtNum(r.market_cap_cr, 0)) },
-    { w: 5.2, key: "rs_16w", label: "RS 16W %", title: "Relative Strength vs the Nifty 500 over 16 weeks: how much more (or less) the stock gained than the index", render: (r) => rsCell(r.rs_16w) },
-    { w: 5.2, key: "rs_33w", label: "RS 33W %", title: "Relative Strength vs the Nifty 500 over 33 weeks", render: (r) => rsCell(r.rs_33w) },
-    { w: 5.2, key: "rs_52w", label: "RS 52W %", title: "Relative Strength vs the Nifty 500 over 52 weeks", render: (r) => rsCell(r.rs_52w) },
-    { w: 5.2, key: "rs_min", label: "Weakest %", title: "The lowest of the three: how far above zero the stock is on its weakest look-back", render: (r) => (r.rs_min == null ? <span className="text-slate-300">—</span> : <span className="font-semibold">{fmtNum(r.rs_min, 1)}</span>) },
-    { w: 4.4, key: "rs_3m", label: "RS 3M", title: "Technical page: percentile (1-99) of the 3-month return among the NSE 750", render: (r) => (r.rs_3m == null ? "—" : <span className={`font-semibold ${rsTone(r.rs_3m)}`}>{r.rs_3m}</span>) },
-    { w: 4.2, key: "change_pct", label: "Day %", render: (r) => <Signed v={r.change_pct} digits={1} /> },
-    { w: 4.2, key: "pct_3m", label: "3M %", render: (r) => <Signed v={r.pct_3m} digits={1} /> },
-    { w: 4.6, key: "pct_from_ath", label: "vs ATH %", title: "Distance from the all-time high", render: (r) => <Signed v={r.pct_from_ath} digits={1} /> },
-    { w: 6.2, key: "status", label: "Setup", align: "left", title: "Technical page setup: Breakout, Ready, In base, Extended or No base", render: (r) => (r.status ? <span className="text-[11px] whitespace-nowrap">{r.status}</span> : <span className="text-slate-300">—</span>) },
-  ];
-  const total = W.reduce((t, c) => t + c.w, 0);
-  return W.map(({ w, ...c }) => ({ ...c, width: (w / total) * 100 }));
+  const base = KEEP.map((k) => TECH_COLS.find((c) => c.key === k)!).filter(Boolean);
+  const w = (c: Col) => c.width ?? 4;
+  const rs = (key: string, label: string, weeks: string): Col => ({
+    key, label, width: 4.6, title: `Relative Strength vs the Nifty 500 over ${weeks} weeks, in %: how much more (or less) the stock gained than the index`, render: (r) => rsCell(r[key]),
+  });
+  const verdict: Col = {
+    key: "verdict", label: "Verdict", align: "left", width: 5.6,
+    title: "Triggered = Relative Strength vs the Nifty 500 is above zero on all three look-backs (16, 33 and 52 weeks). NA = it is not, or the stock has no 52 weeks of stored history yet.",
+    render: (r) => (r.verdict === "Triggered" ? <span className="text-[11px] font-medium px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-300 whitespace-nowrap">Triggered</span> : <span className="text-[11px] text-slate-400">NA</span>),
+  };
+  const at = (k: string) => base.findIndex((c) => c.key === k) + 1;
+  const cols = [...base];
+  cols.splice(at("rs_chg_4w"), 0, rs("rs_16w", "RS 16W", "16"), rs("rs_33w", "RS 33W", "33"), rs("rs_52w", "RS 52W", "52"), verdict);
+  const total = cols.reduce((t, c) => t + w(c), 0);
+  return cols.map((c) => ({ ...c, width: +((w(c) / total) * 100).toFixed(3) }));
 })();
 
-type Chip = "trigger" | "two" | "all" | "mine";
-const CHIPS: [Chip, string][] = [["trigger", "All three above 0"], ["two", "Two of three"], ["all", "All 750"], ["mine", "My stocks"]];
+type Chip = "trigger" | "all" | "mine";
+const CHIPS: [Chip, string][] = [["trigger", "Triggered"], ["all", "All 750"], ["mine", "My stocks"]];
 
 export default function BuyTrigger() {
   const { bundle } = useData();
@@ -54,12 +50,12 @@ export default function BuyTrigger() {
         .map((r) => {
           const rs = [r.rs_16w, r.rs_33w, r.rs_52w] as (number | null | undefined)[];
           const full = rs.every((x) => x != null);
-          return { ...r, rs_min: full ? Math.min(...(rs as number[])) : null, n_pos: rs.filter((x) => x != null && x > 0).length, full, mine: owned.has(r.symbol) };
+          return { ...r, rs_min: full ? Math.min(...(rs as number[])) : null, full, verdict: full && (rs as number[]).every((x) => x > 0) ? "Triggered" : "NA", mine: owned.has(r.symbol) };
         })
         .sort((a, b) => (b.rs_min ?? -1e9) - (a.rs_min ?? -1e9) || (b.rs_3m ?? 0) - (a.rs_3m ?? 0)),
     [tech, owned],
   );
-  const pick = (c: Chip) => all.filter((r) => (c === "trigger" ? r.full && r.n_pos === 3 : c === "two" ? r.full && r.n_pos === 2 : c === "mine" ? r.mine : true));
+  const pick = (c: Chip) => all.filter((r) => (c === "trigger" ? r.verdict === "Triggered" : c === "mine" ? r.mine : true));
   const rows = useMemo(() => pick(chip), [all, chip]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!ready) return <ScreenerLoading label="Buy Trigger" />;
   const b = tech?.bench ?? {};

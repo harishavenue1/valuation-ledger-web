@@ -10,7 +10,7 @@ import { useWatchlist } from "../lib/useWatchlist";
 // the scan itself (api/_bhav.py compute_chartist_scan, key chartistRs) is unchanged. Also loads the PF rows for the "In my PF" chip.
 
     // 25 columns: short headers (full name on hover) and a weight per column, normalised to 100% below; the table has a minimum width (see minWidth on the GenericTable) so it scrolls sideways instead of overlapping headers
-const COLS: Col[] = ((): Col[] => {
+export const COLS: Col[] = ((): Col[] => {
       const W: (Col & { w: number })[] = [
         { w: 9.5, key: "symbol", label: "Symbol", align: "left" },
         { w: 10.5, key: "name", label: "Name", align: "left" },
