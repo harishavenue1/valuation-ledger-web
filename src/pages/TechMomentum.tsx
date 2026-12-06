@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useData, useScreeners } from "../App";
 import { rsTone } from "../lib/rsRating";
+import { buildTechMom } from "../lib/techMom";
 import { Col, fmtNum, GenericTable, PriceLink, ScreenerLoading, Signed } from "../components/ScreenerTable";
 
 // 2026-12-06 — "we have ready technicals with RS value and Momentum with Ranks, lets have one more page with Mix of Tech+Mom, list all the Mom stocks with RS
@@ -14,6 +15,7 @@ const COLS: Col[] = (() => {
   const W: (Col & { w: number })[] = [
     { w: 7.5, key: "symbol", label: "Symbol", align: "left", render: (r) => (
       <a href={tv(r.symbol)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="font-medium text-indigo-700 hover:underline" title={`Open ${r.symbol} on TradingView`}>{r.symbol} ↗{r.mine ? <span className="ml-1 text-emerald-600" title="You hold it">●</span> : null}</a>) },
+    { w: 2.6, key: "chart", label: "Chart", title: "Open this stock in the Charts page, browsing the Tech + Mom list with the arrow keys", render: (r) => <Link to={`/portfolio-charts/${encodeURIComponent(r.symbol)}?list=techmom`} onClick={(e) => e.stopPropagation()} className="text-indigo-600 hover:underline">📈</Link> },
     { w: 11, key: "name", label: "Name", align: "left" },
     { w: 8, key: "sector", label: "Sector", align: "left" },
     { w: 5, key: "price", label: "Price", title: "Last close (the date of the momentum ranking); click to open the chart on TradingView", render: (r) => <PriceLink symbol={r.symbol} value={r.price} /> },
@@ -49,23 +51,7 @@ export default function TechMomentum() {
   const mom: any = bundle.momentum_screeners.sharpeMomentum;
   const tech: any = bundle.momentum_screeners.chartistRs;
   const owned = useMemo(() => new Set(((bundle.momentum_screeners.portfolioAllocation?.rows ?? []) as any[]).filter((r) => !r.is_fund).map((r) => r.symbol as string)), [bundle.momentum_screeners.portfolioAllocation]);
-  const all = useMemo(() => {
-    const t = new Map<string, any>(((tech?.rows ?? []) as any[]).map((r) => [r.symbol, r]));
-    const rows = ((mom?.rows ?? []) as any[]).map((m) => {
-      const x = t.get(m.symbol) ?? {};
-      return { ...x, ...m, name: m.name || x.name, sector: x.sector || m.industry, mom_rank: m.rank, zone: m.rank <= (mom.target ?? 30) ? "Top 30" : m.rank <= (mom.worst_rank ?? 75) ? "Hold zone" : "Below 75", mine: owned.has(m.symbol), has_tech: !!t.get(m.symbol) };
-    });
-    // RS # inside this list: the 3M RS high to low, ties sharing their average place; a stock with no RS goes last
-    const sorted = [...rows].sort((a, b) => (b.rs_3m ?? -1) - (a.rs_3m ?? -1));
-    sorted.forEach((r, i) => {
-      if (r.rs_3m == null) { r.rs_rank = sorted.length; return; }
-      const same = sorted.filter((o) => o.rs_3m === r.rs_3m);
-      r.rs_rank = Math.round((same.reduce((t, o) => t + sorted.indexOf(o) + 1, 0) / same.length) * 10) / 10;
-      void i;
-    });
-    [...rows].sort((a, b) => a.mom_rank + a.rs_rank - (b.mom_rank + b.rs_rank) || a.mom_rank - b.mom_rank).forEach((r, i) => { r.mix_rank = i + 1; });
-    return rows.sort((a, b) => a.mom_rank - b.mom_rank);
-  }, [mom, tech, owned]);
+  const all = useMemo(() => buildTechMom(mom, tech, owned), [mom, tech, owned]);
   const rows = useMemo(() => all.filter((r) => (chip === "top30" ? r.zone === "Top 30" : chip === "hold" ? r.zone === "Hold zone" : chip === "rs80" ? (r.rs_3m ?? 0) >= 80 : chip === "both" ? r.zone === "Top 30" && (r.rs_3m ?? 0) >= 80 : chip === "mine" ? r.mine : true)), [all, chip]);
   if (!ready) return <ScreenerLoading label="Tech + Momentum" />;
   const missing = all.filter((r) => !r.has_tech).length;

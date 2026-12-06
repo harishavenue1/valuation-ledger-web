@@ -9,6 +9,7 @@ const ChartistScanner = lazy(() => import("./pages/ChartistScanner"));
 const Ratios = lazy(() => import("./pages/Ratios"));
 const SharpeMomentum = lazy(() => import("./pages/SharpeMomentum"));
 const TechMomentum = lazy(() => import("./pages/TechMomentum"));
+const PortfolioCharts = lazy(() => import("./pages/PortfolioCharts"));
 const GuidanceValuation = lazy(() => import("./pages/GuidanceValuation"));
 const PortfolioAllocation = lazy(() => import("./pages/PortfolioAllocation"));
 import { JournalNavBadge } from "./lib/journal";
@@ -204,6 +205,9 @@ export default function App() {
               <NavLink to="/tech-momentum" className={({ isActive }) => navClass(isActive)}>
                 🧩 Tech + Mom
               </NavLink>
+              <NavLink to="/portfolio-charts" className={({ isActive }) => navClass(isActive)}>
+                📈 Charts
+              </NavLink>
               <NavLink to="/watchlist" className={({ isActive }) => navClass(isActive)}>
                 ⭐ Watchlist
               </NavLink>
@@ -238,6 +242,9 @@ export default function App() {
             <Route path="/ratios" element={<Ratios />} />
             <Route path="/sharpe-momentum" element={<SharpeMomentum />} />
             <Route path="/tech-momentum" element={<TechMomentum />} />
+            <Route path="/portfolio-charts" element={<PortfolioCharts />} />
+            <Route path="/portfolio-charts/:symbol" element={<PortfolioCharts />} />
+            <Route path="/charts" element={<Navigate to="/portfolio-charts" replace />} />
             <Route path="/guidance-valuation" element={<GuidanceValuation />} />
             <Route path="/technical-summary" element={<Navigate to="/chartist-rs-scanner" replace />} />
             <Route path="/all-technicals" element={<Navigate to="/chartist-rs-scanner" replace />} />

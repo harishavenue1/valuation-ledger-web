@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useData, useScreeners } from "../App";
 import { api, ApiError, ChartResponse } from "../lib/api";
 import CandlestickChart, { DEFAULT_LINE_VISIBILITY, LEVEL_COLORS, LineVisibility, visibleLevels } from "../components/CandlestickChart";
 import { MethodologyNote, Signed, fmtNum } from "../components/ScreenerTable";
-import { ChartSource, loadChartList, loadChartSource, saveChartSource } from "../lib/chartList";
+import { buildTechMom } from "../lib/techMom";
 import { AnchorSpec, DEFAULT_ANCHORS, computeAvwap } from "../lib/avwap";
 
 // 2026-09-27 ("give controls to modify the lines, as I did on trading
@@ -65,10 +65,12 @@ export default function PortfolioCharts() {
   const { bundle } = useData();
   const navigate = useNavigate();
   const { symbol = "" } = useParams();
-  const { ready: holdingsReady } = useScreeners(["portfolioAllocation"]);
+  const { ready: holdingsReady } = useScreeners(["portfolioAllocation", "chartistRs", "sharpeMomentum"]);
+  const [qs] = useSearchParams();
 
-  // One shape for both lists: the portfolio (metric = allocation %) and the
-  // list saved from All Technicals (metric = 3M %).
+  // 2026-12-06 ("a charts page with all the list technicals/mom/techMom like we had earlier"): the sidebar can browse any of four lists, all read live from the
+  // screeners' own data (no saved snapshot): My Portfolio, Technical (the NSE 750 of the Technical page, by RS 3M), Momentum (the Sharpe Momentum stocks, by
+  // Mom #) and Tech + Mom (the same stocks by Mix #). One shape for all of them; `metric` is the first column (allocation %, RS 3M, Mom # or Mix #).
   interface Holding {
     symbol: string;
     metric: number | null;
@@ -76,53 +78,53 @@ export default function PortfolioCharts() {
     pct_from_ath: number | null;
     pct_from_52w_high: number | null;
   }
-
-  const [source, setSourceState] = useState<ChartSource>(() => loadChartSource());
-  const techList = useMemo(() => loadChartList(), []);
-  function setSource(s: ChartSource) {
-    setSourceState(s);
-    saveChartSource(s);
+  type Src = "portfolio" | "technical" | "momentum" | "techmom";
+  const SOURCES: [Src, string, string][] = [["portfolio", "My Portfolio", "Alloc"], ["technical", "Technical", "RS 3M"], ["momentum", "Momentum", "Mom #"], ["techmom", "Tech + Mom", "Mix #"]];
+  const RANKED: Src[] = ["momentum", "techmom"]; // the first column is a rank: 1 is best, so the first click sorts it ascending
+  const SRC_KEY = "chartsListSource2";
+  const [source, setSourceState] = useState<Src>(() => {
+    const q = qs.get("list");
+    if (q && SOURCES.some(([k]) => k === q)) return q as Src;
+    try { const v = localStorage.getItem(SRC_KEY); if (v && SOURCES.some(([k]) => k === v)) return v as Src; } catch { /* default */ }
+    return "portfolio";
+  });
+  function setSource(sv: Src) {
+    setSourceState(sv);
+    try { localStorage.setItem(SRC_KEY, sv); } catch { /* best-effort */ }
   }
+  const [techView, setTechView] = useState<"all" | "rs80" | "setups">("all");
+  const go = (sym: string, list: Src = source, replace = false) => navigate(`/portfolio-charts/${encodeURIComponent(sym)}?list=${list}`, { replace });
 
   const pfHoldings = useMemo(() => {
     const rows = bundle.momentum_screeners.portfolioAllocation?.rows ?? [];
     const seen = new Set<string>();
-    // 2026-09-27 ("add a column for ATH% and 52WH% from the pf page
-    // which is already calculated" / "add a col for recent day
-    // change%") — portfolioAllocation's own rows already carry
-    // pct_from_ath/pct_from_52w_high/day_change_pct (same fields
-    // PortfolioAllocation.tsx's own table shows) — no new fetch,
-    // reused straight off the same screener this page already loads.
     const out: Holding[] = [];
     for (const r of rows) {
       if (!r.symbol || seen.has(r.symbol)) continue;
       seen.add(r.symbol);
-      out.push({
-        symbol: r.symbol,
-        metric: r.pct_of_portfolio ?? 0,
-        day_change_pct: r.day_change_pct ?? null,
-        pct_from_ath: r.pct_from_ath ?? null,
-        pct_from_52w_high: r.pct_from_52w_high ?? null,
-      });
+      out.push({ symbol: r.symbol, metric: r.pct_of_portfolio ?? 0, day_change_pct: r.day_change_pct ?? null, pct_from_ath: r.pct_from_ath ?? null, pct_from_52w_high: r.pct_from_52w_high ?? null });
     }
     out.sort((a, b) => (b.metric ?? 0) - (a.metric ?? 0));
     return out;
   }, [bundle.momentum_screeners.portfolioAllocation]);
 
-  const techHoldings = useMemo<Holding[]>(
-    () =>
-      (techList?.items ?? []).map((i) => ({
-        symbol: i.symbol,
-        metric: i.metric,
-        day_change_pct: i.day,
-        pct_from_ath: i.ath,
-        pct_from_52w_high: i.wh52,
-      })),
-    [techList],
-  );
-
-  const useTech = source === "technicals" && techHoldings.length > 0;
-  const holdings = useTech ? techHoldings : pfHoldings;
+  const owned = useMemo(() => new Set(pfHoldings.map((h) => h.symbol)), [pfHoldings]);
+  const techMomRows = useMemo(() => buildTechMom(bundle.momentum_screeners.sharpeMomentum, bundle.momentum_screeners.chartistRs, owned), [bundle.momentum_screeners.sharpeMomentum, bundle.momentum_screeners.chartistRs, owned]);
+  const lists = useMemo<Record<Src, Holding[]>>(() => {
+    const h = (r: any, metric: number | null): Holding => ({ symbol: r.symbol, metric, day_change_pct: r.change_pct ?? null, pct_from_ath: r.pct_from_ath ?? r.from_ath ?? null, pct_from_52w_high: r.pct_from_52w_high ?? null });
+    const techRows = ((bundle.momentum_screeners.chartistRs?.rows ?? []) as any[]).filter((r) => r.in750 !== false && r.rs_3m != null)
+      .filter((r) => (techView === "rs80" ? r.rs_3m >= 80 : techView === "setups" ? ["Breakout", "Ready", "In base"].includes(r.status) : true))
+      .sort((a, b) => b.rs_3m - a.rs_3m);
+    return {
+      portfolio: pfHoldings,
+      technical: techRows.map((r) => h(r, r.rs_3m)),
+      momentum: techMomRows.map((r) => h(r, r.mom_rank)),
+      techmom: [...techMomRows].sort((a, b) => a.mix_rank - b.mix_rank).map((r) => h(r, r.mix_rank)),
+    };
+  }, [pfHoldings, techMomRows, techView, bundle.momentum_screeners.chartistRs]);
+  const holdings = lists[source];
+  const ranked = RANKED.includes(source);
+  const metricLabel = SOURCES.find(([k]) => k === source)![2];
 
   // 2026-09-28 ("add sort option on columns") — click a header to sort
   // by it, click again to flip direction; nulls always sort last
@@ -138,14 +140,14 @@ export default function PortfolioCharts() {
   // switching list resets to that list's own natural order
   useEffect(() => {
     setSortKey(null);
-  }, [useTech]);
+  }, [source, techView]);
 
   function clickSort(key: SortKey) {
     if (key === sortKey) {
       setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     } else {
       setSortKey(key);
-      setSortDir(key === "symbol" ? "asc" : "desc");
+      setSortDir(key === "symbol" || (key === "metric" && ranked) ? "asc" : "desc");
     }
   }
 
@@ -171,21 +173,12 @@ export default function PortfolioCharts() {
 
   const currentIndex = sortedHoldings.findIndex((h) => h.symbol === symbol);
 
-  // No symbol in the URL yet (first visit to /portfolio-charts), or an
-  // unrecognized one — land on the top holding by allocation weight.
-  // `replace: true` so this doesn't spam browser history.
-  // Only an EMPTY url lands on the top of the list; any symbol in the url is
-  // charted even if it isn't in the sidebar list (a link from elsewhere, or a
-  // stock typed in), and a link from the Portfolio page flips to its list.
+  // No symbol in the URL yet (first visit to /portfolio-charts): land on the top of the current list. Any symbol in the url is charted even if it is not in
+  // the sidebar list (a link from elsewhere, or a stock typed in). `replace: true` so this doesn't spam browser history.
   useEffect(() => {
-    if (sortedHoldings.length === 0 || currentIndex !== -1) return;
-    if (!useTech && !holdingsReady) return;
-    if (!symbol) {
-      navigate(`/portfolio-charts/${encodeURIComponent(sortedHoldings[0].symbol)}`, { replace: true });
-    } else if (useTech && pfHoldings.some((h) => h.symbol === symbol)) {
-      setSource("portfolio");
-    }
-  }, [holdingsReady, sortedHoldings, currentIndex, navigate, useTech, symbol, pfHoldings]);
+    if (sortedHoldings.length === 0 || currentIndex !== -1 || !holdingsReady) return;
+    if (!symbol) go(sortedHoldings[0].symbol, source, true);
+  }, [holdingsReady, sortedHoldings, currentIndex, symbol, source]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ArrowUp/ArrowDown move to the previous/next holding IN THE CURRENT
   // ON-SCREEN ORDER (sortedHoldings, not the raw allocation order) —
@@ -199,15 +192,15 @@ export default function PortfolioCharts() {
       if (sortedHoldings.length === 0 || currentIndex === -1) return;
       if (e.key === "ArrowUp" && currentIndex > 0) {
         e.preventDefault();
-        navigate(`/portfolio-charts/${encodeURIComponent(sortedHoldings[currentIndex - 1].symbol)}`);
+        go(sortedHoldings[currentIndex - 1].symbol);
       } else if (e.key === "ArrowDown" && currentIndex < sortedHoldings.length - 1) {
         e.preventDefault();
-        navigate(`/portfolio-charts/${encodeURIComponent(sortedHoldings[currentIndex + 1].symbol)}`);
+        go(sortedHoldings[currentIndex + 1].symbol);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sortedHoldings, currentIndex, navigate]);
+  }, [sortedHoldings, currentIndex, source]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [range, setRange] = useState<"6mo" | "1y" | "2y" | "5y">("2y");
   // D / W / M. Signals (RSI>66, QB, SM markers) are weekly-only, as in the Pine
@@ -301,60 +294,42 @@ export default function PortfolioCharts() {
   const prev = bars[bars.length - 2];
   const weekChangePct = last && prev ? ((last.close - prev.close) / prev.close) * 100 : null;
 
-  if (!useTech && !holdingsReady) return <div className="text-sm text-slate-400 text-center py-16">Loading holdings…</div>;
-  if (holdings.length === 0) {
-    return (
-      <div className="text-sm text-slate-500 text-center py-16 border border-slate-200 rounded-lg">
-        No portfolio holdings yet — run the PortfolioAllocation skill first.
-      </div>
-    );
-  }
+  if (!holdingsReady) return <div className="text-sm text-slate-400 text-center py-16">Loading the lists…</div>;
 
   return (
     <div className="flex gap-4" style={{ height: "calc(100vh - 130px)" }}>
       <div className="w-80 shrink-0 overflow-y-auto border border-slate-200 rounded-lg">
         <div className="sticky top-0 bg-slate-50 text-[10px] text-slate-400 border-b border-slate-200">
-          <div className="flex gap-1 px-2 pt-2 pb-1">
-            {(
-              [
-                ["portfolio", "My Portfolio"],
-                ["technicals", "All Technicals"],
-              ] as [ChartSource, string][]
-            ).map(([k, label]) => (
+          <div className="grid grid-cols-4 gap-1 px-2 pt-2 pb-1">
+            {SOURCES.map(([k, label]) => (
               <button
                 key={k}
                 onClick={() => {
                   setSource(k);
-                  const first = (k === "technicals" && techHoldings.length > 0 ? techHoldings : pfHoldings)[0];
-                  if (first) navigate(`/portfolio-charts/${encodeURIComponent(first.symbol)}`);
+                  const first = lists[k][0];
+                  if (first) go(first.symbol, k);
                 }}
-                className={`flex-1 text-xs py-1 rounded border ${
-                  (k === "technicals") === useTech ? "bg-indigo-600 text-white border-indigo-600" : "border-slate-300 text-slate-600 hover:border-slate-400"
-                }`}
+                className={`text-[11px] py-1 rounded border leading-tight ${k === source ? "bg-indigo-600 text-white border-indigo-600" : "border-slate-300 text-slate-600 hover:border-slate-400"}`}
               >
                 {label}
               </button>
             ))}
           </div>
-          {source === "technicals" && !techList && (
-            <div className="px-2 py-1 text-slate-500">
-              Nothing saved yet — set your filters on <Link to="/all-technicals" className="text-indigo-600 underline">All Technicals</Link> and press “Open in Charts”.
+          {source === "technical" && (
+            <div className="flex gap-1 px-2 pb-1">
+              {([["all", "All 750"], ["rs80", "RS 3M 80+"], ["setups", "Setups"]] as const).map(([k, l]) => (
+                <button key={k} onClick={() => setTechView(k)} className={`px-2 py-0.5 rounded-full border text-[10px] ${techView === k ? "bg-indigo-100 text-indigo-700 border-indigo-300" : "border-slate-300 text-slate-500"}`}>{l}</button>
+              ))}
             </div>
           )}
           <div className="px-2 py-1">
-            {useTech ? (
-              <>
-                {holdings.length} stocks · {techList?.label} · <Link to="/all-technicals" className="text-indigo-600 underline">edit filters</Link> · ↑↓ to browse
-              </>
-            ) : (
-              <>{holdings.length} holdings · ↑↓ to browse</>
-            )}
+            {holdings.length} {source === "portfolio" ? "holdings" : "stocks"} · {source === "technical" ? "Technical page, by RS 3M" : source === "momentum" ? "Sharpe Momentum, by Mom #" : source === "techmom" ? "Tech + Mom, by Mix #" : "by allocation"} · ↑↓ to browse
           </div>
           <div className="grid grid-cols-[1fr_38px_38px_38px_42px] gap-1 px-2 pb-1 font-medium">
             {(
               [
                 ["symbol", "Symbol"],
-                ["metric", useTech ? "3M%" : "Alloc"],
+                ["metric", metricLabel],
                 ["day_change_pct", "Day%"],
                 ["pct_from_ath", "ATH%"],
                 ["pct_from_52w_high", "52WH%"],
@@ -366,16 +341,21 @@ export default function PortfolioCharts() {
             ))}
           </div>
         </div>
+        {holdings.length === 0 && (
+          <div className="p-3 text-xs text-slate-500">
+            {source === "portfolio" ? "No portfolio holdings yet — run the PortfolioAllocation skill first." : "Nothing in this list yet — run its screener first (Momentum or Technical page)."}
+          </div>
+        )}
         {sortedHoldings.map((h) => (
           <button
             key={h.symbol}
-            onClick={() => navigate(`/portfolio-charts/${encodeURIComponent(h.symbol)}`)}
+            onClick={() => go(h.symbol)}
             className={`w-full grid grid-cols-[1fr_38px_38px_38px_42px] gap-1 items-center px-2 py-1.5 text-xs text-left border-b border-slate-100 ${
               h.symbol === symbol ? "bg-indigo-50 text-indigo-700 font-semibold" : "text-slate-600 hover:bg-slate-50"
             }`}
           >
             <span className="truncate">{h.symbol}</span>
-            <span className="tabular-nums text-slate-400 text-right shrink-0">{useTech ? <Signed v={h.metric} digits={0} /> : <>{fmtNum(h.metric, 1)}%</>}</span>
+            <span className="tabular-nums text-slate-400 text-right shrink-0">{source === "portfolio" ? <>{fmtNum(h.metric, 1)}%</> : fmtNum(h.metric, 0)}</span>
             <span className="text-right">
               <Signed v={h.day_change_pct} digits={1} />
             </span>
