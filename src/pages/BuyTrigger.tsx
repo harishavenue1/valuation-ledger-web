@@ -9,7 +9,7 @@ import { useWatchlist } from "../lib/useWatchlist";
 // bharatTrader's Relative Strength indicator, (stock / stock[L]) / (Nifty 500 / Nifty 500[L]) - 1, at L = 16, 33 and 52 weeks. The Technical page's
 // scan computes it for every stock (chartistRs rows: rs_16w / rs_33w / rs_52w, in %); a stock is a buy trigger when all three are above zero,
 // i.e. it has beaten the Nifty 500 over the short, medium and long look-back at once. Nothing is computed in the browser.
-const rsCell = (v: number | null | undefined) => (v == null ? <span className="text-slate-300">—</span> : <span className={v > 0 ? "text-emerald-600 font-semibold" : "text-red-500"}>{v > 0 ? "+" : ""}{fmtNum(v, 1)}</span>);
+const rsCell = (v: number | null | undefined) => (v == null ? <span className="text-slate-300">—</span> : <span className={v > 0 ? "text-emerald-600 font-semibold" : "text-red-500"}>{v > 0 ? "+" : ""}{fmtNum(v / 100, 2)}</span>);
 
 // the Technical page's own columns (same definitions, same order), with the three Relative Strength columns and the verdict slotted in after RS 3M / RS Δ4W
 const KEEP = ["symbol", "name", "sector", "price", "rs_3m", "rs_chg_4w", "change_pct", "w_pct_1w", "w_pct_1m", "pct_3m", "pct_from_ath", "pct_from_52w_high", "ath_price", "status", "market_cap_cr", "turnover_30d_cr"];
@@ -17,7 +17,7 @@ const COLS: Col[] = (() => {
   const base = KEEP.map((k) => TECH_COLS.find((c) => c.key === k)!).filter(Boolean);
   const w = (c: Col) => c.width ?? 4;
   const rs = (key: string, label: string, weeks: string): Col => ({
-    key, label, width: 4.6, title: `Relative Strength vs the Nifty 500 over ${weeks} weeks, in %: how much more (or less) the stock gained than the index`, render: (r) => rsCell(r[key]),
+    key, label, width: 4.6, title: `Relative Strength vs the Nifty 500 over ${weeks} weeks, as the indicator prints it: (stock ÷ stock ${weeks}W ago) ÷ (index ÷ index ${weeks}W ago) − 1, so 1.04 means 104% ahead of the index`, render: (r) => rsCell(r[key]),
   });
   const verdict: Col = {
     key: "verdict", label: "Verdict", align: "left", width: 5.6,
@@ -66,7 +66,7 @@ export default function BuyTrigger() {
         <span className="text-slate-500 text-sm">stocks that beat the Nifty 500 over 16, 33 and 52 weeks, all at once</span>
       </div>
       <p className="text-xs text-slate-500 mb-3">
-        Relative Strength is bharatTrader's indicator: (stock ÷ stock L weeks ago) ÷ (Nifty 500 ÷ Nifty 500 L weeks ago) − 1, shown here in %. A positive number means the stock gained more than the index over that look-back.
+        Relative Strength is bharatTrader's indicator: (stock ÷ stock L weeks ago) ÷ (Nifty 500 ÷ Nifty 500 L weeks ago) − 1, shown as a plain number like TradingView's indicator (1.04 = +104%). A positive number means the stock gained more than the index over that look-back.
         A buy trigger is all three (16W, 33W, 52W) above zero. {all.length ? `${pick("trigger").length} of ${all.length} stocks on the Technical page's list pass (prices to ${tech?.as_of}).` : ""}
         {b["16w"] != null ? ` Nifty 500 over the same windows: ${b["16w"]}% (16W), ${b["33w"]}% (33W), ${b["52w"]}% (52W).` : ""} Click a heading to sort. Educational — not advice.
       </p>
