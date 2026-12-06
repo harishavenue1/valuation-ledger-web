@@ -345,10 +345,6 @@ export const api = {
   // existing Yahoo-based NSE-750 universe" — All Technicals falls back on it.
   // one shared in-flight/recent request: main.tsx starts it before the app has even
   // finished loading its bundle, and the All Technicals page then reuses it
-  // Fundoo page: saved earnings-growth estimates (null removes one)
-  getFundoo: (): Promise<{ growth: Record<string, { g: number; at: string }> }> => req("/api/watchlist?fundoo=1"),
-  saveFundoo: (growth: Record<string, number | null>): Promise<{ growth: Record<string, { g: number; at: string }> }> =>
-    req("/api/watchlist", { method: "POST", body: JSON.stringify({ action: "fundoo", growth }) }),
   // Sharpe Momentum "Rebalance log": the trades the user really made (or Momo's) on each monthly decision day
   getSharpeActual: (): Promise<{ days: Record<string, { bought: string; sold: string; note: string; at: string }> }> => req("/api/watchlist?sharpe_actual=1"),
   saveSharpeActual: (date: string, v: { bought: string; sold: string; note: string }): Promise<{ days: Record<string, { bought: string; sold: string; note: string; at: string }> }> =>

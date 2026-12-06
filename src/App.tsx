@@ -6,8 +6,6 @@ import Login from "./pages/Login";
 import Summary from "./pages/Summary";
 const Detail = lazy(() => import("./pages/Detail"));
 const ChartistScanner = lazy(() => import("./pages/ChartistScanner"));
-const ConcallSummary = lazy(() => import("./pages/ConcallSummary"));
-const Fundoo = lazy(() => import("./pages/Fundoo"));
 const Ratios = lazy(() => import("./pages/Ratios"));
 const SharpeMomentum = lazy(() => import("./pages/SharpeMomentum"));
 const GuidanceValuation = lazy(() => import("./pages/GuidanceValuation"));
@@ -202,18 +200,12 @@ export default function App() {
               <NavLink to="/sharpe-momentum" className={({ isActive }) => navClass(isActive)}>
                 🚀 Momentum
               </NavLink>
-              <NavLink to="/fundoo" className={({ isActive }) => navClass(isActive)}>
-                🎓 Fundoo
-              </NavLink>
               <NavLink to="/watchlist" className={({ isActive }) => navClass(isActive)}>
                 ⭐ Watchlist
               </NavLink>
               <NavLink to="/trade-journal" className={({ isActive }) => navClass(isActive)}>
                 📓 Journal
                 <JournalNavBadge />
-              </NavLink>
-              <NavLink to="/concall-summary" className={({ isActive }) => navClass(isActive)}>
-                📞 Concall Summary
               </NavLink>
               <NavLink to="/settings" className={({ isActive }) => navClass(isActive)}>
                 Settings
@@ -239,8 +231,6 @@ export default function App() {
             <Route path="/company/:ticker" element={<Detail />} />
             <Route path="/momentum-screeners" element={<Navigate to="/chartist-rs-scanner" replace />} />
             <Route path="/chartist-rs-scanner" element={<ChartistScanner />} />
-            <Route path="/concall-summary" element={<ConcallSummary />} />
-            <Route path="/fundoo" element={<Fundoo />} />
             <Route path="/ratios" element={<Ratios />} />
             <Route path="/sharpe-momentum" element={<SharpeMomentum />} />
             <Route path="/guidance-valuation" element={<GuidanceValuation />} />
