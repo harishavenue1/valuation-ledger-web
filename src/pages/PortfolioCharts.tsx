@@ -93,6 +93,7 @@ export default function PortfolioCharts() {
     day_change_pct: number | null;
     pct_from_ath: number | null;
     pct_from_52w_high: number | null;
+    avg_price?: number | null; // portfolio only: the buy average
   }
   type Src = "portfolio" | "technical" | "momentum" | "techmom";
   const SOURCES: [Src, string, string][] = [["portfolio", "My Portfolio", "Alloc"], ["technical", "Technical", "RS 3M"], ["momentum", "Momentum", "Mom #"], ["techmom", "Tech + Mom", "Mix #"]];
@@ -118,7 +119,7 @@ export default function PortfolioCharts() {
     for (const r of rows) {
       if (!r.symbol || seen.has(r.symbol)) continue;
       seen.add(r.symbol);
-      out.push({ symbol: r.symbol, metric: r.pct_of_portfolio ?? 0, day_change_pct: r.day_change_pct ?? null, pct_from_ath: r.pct_from_ath ?? null, pct_from_52w_high: r.pct_from_52w_high ?? null });
+      out.push({ symbol: r.symbol, metric: r.pct_of_portfolio ?? 0, day_change_pct: r.day_change_pct ?? null, pct_from_ath: r.pct_from_ath ?? null, pct_from_52w_high: r.pct_from_52w_high ?? null, avg_price: r.avg_price ?? null });
     }
     out.sort((a, b) => (b.metric ?? 0) - (a.metric ?? 0));
     return out;
@@ -149,7 +150,7 @@ export default function PortfolioCharts() {
   // follows whatever order is currently ON SCREEN, not always the
   // underlying allocation-weight order — see sortedHoldings below,
   // used for both the list and the up/down navigation.
-  type SortKey = "symbol" | "metric" | "day_change_pct" | "pct_from_ath" | "pct_from_52w_high";
+  type SortKey = "symbol" | "metric" | "day_change_pct" | "pct_from_ath" | "pct_from_52w_high" | "avg_price";
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -386,14 +387,15 @@ export default function PortfolioCharts() {
           <div className="px-2 py-1">
             {holdings.length} {source === "portfolio" ? "holdings" : "stocks"} · {source === "technical" ? "Technical page, by RS 3M" : source === "momentum" ? "Sharpe Momentum, by Mom #" : source === "techmom" ? "Tech + Mom, by Mix #" : "by allocation"} · ↑↓ to browse
           </div>
-          <div className="grid grid-cols-[1fr_38px_38px_38px_42px] gap-1 px-2 pb-1 font-medium">
+          <div className={`grid ${source === "portfolio" ? "grid-cols-[1fr_38px_38px_56px]" : "grid-cols-[1fr_38px_38px_38px_42px]"} gap-1 px-2 pb-1 font-medium`}>
             {(
               [
                 ["symbol", "Symbol"],
                 ["metric", metricLabel],
                 ["day_change_pct", "Day%"],
-                ["pct_from_ath", "ATH%"],
-                ["pct_from_52w_high", "52WH%"],
+                ...(source === "portfolio"
+                  ? [["avg_price", "Avg ₹"]]
+                  : [["pct_from_ath", "ATH%"], ["pct_from_52w_high", "52WH%"]]),
               ] as [SortKey, string][]
             ).map(([key, label]) => (
               <button key={key} onClick={() => clickSort(key)} className={`text-right first:text-left hover:text-slate-700 ${sortKey === key ? "text-slate-700 font-semibold" : ""}`}>
@@ -411,7 +413,7 @@ export default function PortfolioCharts() {
           <button
             key={h.symbol}
             onClick={() => go(h.symbol)}
-            className={`w-full grid grid-cols-[1fr_38px_38px_38px_42px] gap-1 items-center px-2 py-1.5 text-xs text-left border-b border-slate-100 ${
+            className={`w-full grid ${source === "portfolio" ? "grid-cols-[1fr_38px_38px_56px]" : "grid-cols-[1fr_38px_38px_38px_42px]"} gap-1 items-center px-2 py-1.5 text-xs text-left border-b border-slate-100 ${
               h.symbol === symbol ? "bg-indigo-50 text-indigo-700 font-semibold" : "text-slate-600 hover:bg-slate-50"
             }`}
           >
@@ -420,12 +422,18 @@ export default function PortfolioCharts() {
             <span className="text-right">
               <Signed v={h.day_change_pct} digits={1} />
             </span>
-            <span className="text-right">
-              <Signed v={h.pct_from_ath} digits={0} />
-            </span>
-            <span className="text-right">
-              <Signed v={h.pct_from_52w_high} digits={0} />
-            </span>
+            {source === "portfolio" ? (
+              <span className="tabular-nums text-slate-500 text-right">{h.avg_price == null ? "—" : fmtNum(h.avg_price, 0)}</span>
+            ) : (
+              <>
+                <span className="text-right">
+                  <Signed v={h.pct_from_ath} digits={0} />
+                </span>
+                <span className="text-right">
+                  <Signed v={h.pct_from_52w_high} digits={0} />
+                </span>
+              </>
+            )}
           </button>
         ))}
       </div>
