@@ -216,6 +216,14 @@ class handler(BaseHTTPRequestHandler):
             if parse_qs(urlparse(self.path).query).get("fundoo"):  # the Fundoo page's saved growth estimates
                 send_json(self, 200, get_meta(conn, "fundoo", {"growth": {}}))
                 return
+            cd = parse_qs(urlparse(self.path).query).get("chart_draw")  # Charts page: one stock's saved drawings (trend lines, rectangles, fib, text...)
+            if cd:
+                import re as _re
+                if not _re.fullmatch(r"[A-Z0-9&_.\-]{1,30}", cd[0]):
+                    send_json(self, 400, {"error": "bad symbol"})
+                    return
+                send_json(self, 200, get_meta(conn, "chart_draw:" + cd[0], {"items": []}))
+                return
             if parse_qs(urlparse(self.path).query).get("sharpe_actual"):  # Sharpe Momentum "Rebalance log": what was really bought/sold on each decision day
                 send_json(self, 200, get_meta(conn, "sharpe_actual", {"days": {}}))
                 return
@@ -245,6 +253,32 @@ class handler(BaseHTTPRequestHandler):
                         doc["growth"][k] = {"g": float(v), "at": _d.today().isoformat()}
                 set_meta(conn, "fundoo", doc)
                 send_json(self, 200, doc)
+            finally:
+                conn.close()
+            return
+        if action == "chart_draw":  # {"action": "chart_draw", "symbol": "TCS", "items": [{id, type, pts: [{t, p}], color, width, text?}]}: replaces that stock's drawings
+            import re as _re
+            sym, items = body.get("symbol"), body.get("items")
+            ok = isinstance(sym, str) and _re.fullmatch(r"[A-Z0-9&_.\-]{1,30}", sym) and isinstance(items, list) and len(items) <= 300
+            if ok:
+                for it in items:
+                    pts = it.get("pts") if isinstance(it, dict) else None
+                    if not (isinstance(it.get("id"), str) and len(it["id"]) <= 40 and it.get("type") in ("trend", "ray", "hline", "vline", "rect", "fib", "text")
+                            and isinstance(pts, list) and 1 <= len(pts) <= 2 and all(isinstance(q, dict) and isinstance(q.get("t"), (int, float)) and isinstance(q.get("p"), (int, float)) for q in pts)
+                            and isinstance(it.get("color"), str) and len(it["color"]) <= 20 and isinstance(it.get("width"), (int, float)) and 1 <= it["width"] <= 8
+                            and isinstance(it.get("text", ""), str) and len(it.get("text", "")) <= 300):
+                        ok = False
+                        break
+            if not ok:
+                send_json(self, 400, {"error": "symbol must be a ticker and items a list of at most 300 drawings (type, 1-2 points of {t, p}, color, width)"})
+                return
+            conn = get_conn()
+            try:
+                if items:
+                    set_meta(conn, "chart_draw:" + sym, {"items": items})
+                else:
+                    set_meta(conn, "chart_draw:" + sym, {"items": []})
+                send_json(self, 200, {"items": items})
             finally:
                 conn.close()
             return

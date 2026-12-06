@@ -531,6 +531,7 @@ export default function PortfolioCharts() {
               lines={lineVisibility}
               levels={data?.levels}
               anchors={anchors}
+              drawKey={symbol}
               pickMode={pickIdx != null}
               onPick={(d) => {
                 if (pickIdx == null) return;

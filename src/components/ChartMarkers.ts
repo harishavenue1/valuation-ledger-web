@@ -7,7 +7,7 @@ import type { IChartApi, IPrimitivePaneRenderer, IPrimitivePaneView, ISeriesApi,
 // here on the pane's canvas instead, in the colours sampled from that
 // screenshot. A series primitive repaints on every pan/zoom, so positions
 // are derived at draw time.
-export type MarkerKind = "sell" | "rsi" | "qbBuy" | "smEntry" | "smSell" | "smClose";
+export type MarkerKind = "sell" | "rsi" | "qbBuy" | "smEntry" | "smSell" | "smClose" | "extUp" | "extDown";
 export interface MarkerEvent {
   time: Time;
   kind: MarkerKind;
@@ -70,6 +70,19 @@ class Renderer implements IPrimitivePaneRenderer {
             ctx.fill();
             ctx.fillStyle = COL.sellText;
             ctx.fillText("SM Sell", x, cy + 0.5);
+            break;
+          }
+          case "extUp": // Pine's "Slow EMA Extension Alert": close stretched >= 50% above the slow EMA (first bar past the threshold)
+          case "extDown": {
+            const up = e.kind === "extUp";
+            const label = up ? "Ext +50%" : "Ext −50%";
+            const w = ctx.measureText(label).width + 10;
+            const cy = up ? yHigh - 44 : yLow + 44;
+            ctx.fillStyle = up ? "#6d28d9" : "#9d174d";
+            roundRect(ctx, x - w / 2, cy - 8, w, 16, 4);
+            ctx.fill();
+            ctx.fillStyle = "#f3e8ff";
+            ctx.fillText(label, x, cy + 0.5);
             break;
           }
           case "smClose":

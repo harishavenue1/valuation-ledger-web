@@ -4,6 +4,7 @@ import { ChartBar, ChartLevel } from "../lib/api";
 import { BandSeries } from "./BandSeries";
 import { MarkerEvent, MarkersPrimitive } from "./ChartMarkers";
 import { AnchorSpec, computeAvwap } from "../lib/avwap";
+import ChartDrawings, { ChartHandle } from "./ChartDrawings";
 
 // 2026-09-27 ("start with the chart") — the app's other charts
 // (StrategicAlpha's TimeSeriesChart, PortfolioAllocation's SectorDonut)
@@ -212,6 +213,18 @@ function buildMarkerEvents(bars: ChartBar[]): MarkerEvent[] {
     if (b.sm_sell) ev.push({ ...base, kind: "smSell" });
     if (b.sm_close) ev.push({ ...base, kind: "smClose" });
   }
+  // Pine's "Slow EMA Extension Alert" (extensionPct = 50): the bar where the close first
+  // gets 50%+ above / below the slow EMA. Alert-only in Pine, drawn as a small tag here.
+  for (let i = 1; i < bars.length; i++) {
+    const b = bars[i];
+    const pv = bars[i - 1];
+    if (b.slow_ema == null || pv.slow_ema == null) continue;
+    const d = ((b.close - b.slow_ema) / b.slow_ema) * 100;
+    const dp = ((pv.close - pv.slow_ema) / pv.slow_ema) * 100;
+    const base = { time: toUnixSeconds(b.date), high: b.high, low: b.low, close: b.close };
+    if (d >= 50 && dp < 50) ev.push({ ...base, kind: "extUp" });
+    if (d <= -50 && dp > -50) ev.push({ ...base, kind: "extDown" });
+  }
   return ev;
 }
 
@@ -222,6 +235,7 @@ export default function CandlestickChart({
   anchors,
   pickMode = false,
   onPick,
+  drawKey,
 }: {
   bars: ChartBar[];
   lines?: LineVisibility;
@@ -229,7 +243,9 @@ export default function CandlestickChart({
   anchors?: AnchorSpec[]; // optional anchored VWAPs — none unless the user switches one on
   pickMode?: boolean; // next click on a bar sets an anchor date
   onPick?: (date: string) => void;
+  drawKey?: string; // stock symbol: switches the drawing tools on and keys the saved drawings
 }) {
+  const [handle, setHandle] = useState<ChartHandle | null>(null);
   const pickRef = useRef({ pickMode, onPick });
   pickRef.current = { pickMode, onPick };
   const anchorsKey = JSON.stringify((anchors ?? []).filter((a) => a.enabled && a.date));
@@ -261,6 +277,7 @@ export default function CandlestickChart({
     // callback (a non-zero size) avoids ever drawing at a bad size in
     // the first place, rather than trying to clean up after it.
     let chart: ReturnType<typeof createChart> | null = null;
+    let candleRef: ChartHandle["series"] | null = null;
 
     function initChart(width: number, height: number) {
       if (chart || width <= 0 || height <= 0) return;
@@ -279,6 +296,7 @@ export default function CandlestickChart({
         handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       });
       setUpSeries(chart);
+      if (candleRef) setHandle({ chart, series: candleRef, container });
     }
 
     function setUpSeries(chart: ReturnType<typeof createChart>) {
@@ -409,6 +427,7 @@ export default function CandlestickChart({
       }
     }
 
+    candleRef = candleSeries;
     candleSeries.setData(bars.map((b) => ({ time: toUnixSeconds(b.date), open: b.open, high: b.high, low: b.low, close: b.close })));
     candleSeries.attachPrimitive(new MarkersPrimitive(buildMarkerEvents(bars)));
     chart.subscribeClick((param) => {
@@ -476,6 +495,7 @@ export default function CandlestickChart({
       resizeObserver.disconnect();
       container.removeEventListener("wheel", onWheel);
       chart?.remove();
+      setHandle(null);
     };
   }, [bars, lines, levels, anchorsKey]);
 
@@ -490,6 +510,7 @@ export default function CandlestickChart({
   return (
     <div className="relative w-full h-full" style={pickMode ? { cursor: "crosshair" } : undefined}>
       <div ref={containerRef} className="w-full h-full" />
+      {drawKey && <ChartDrawings handle={handle} drawKey={drawKey} bars={bars} />}
       {cur && (
         <div className="absolute top-1 left-2 z-10 pointer-events-none text-[11px] tabular-nums flex flex-wrap gap-x-3" style={{ color: "#a4a4a6" }}>
           <span>

@@ -345,6 +345,9 @@ export const api = {
   // existing Yahoo-based NSE-750 universe" — All Technicals falls back on it.
   // one shared in-flight/recent request: main.tsx starts it before the app has even
   // finished loading its bundle, and the All Technicals page then reuses it
+  // Charts page drawing tools: one stock's saved drawings (see components/ChartDrawings.tsx)
+  getChartDrawings: (symbol: string): Promise<{ items: any[] }> => req(`/api/watchlist?chart_draw=${encodeURIComponent(symbol)}`),
+  saveChartDrawings: (symbol: string, items: any[]): Promise<{ items: any[] }> => req("/api/watchlist", { method: "POST", body: JSON.stringify({ action: "chart_draw", symbol, items }) }),
   // Sharpe Momentum "Rebalance log": the trades the user really made (or Momo's) on each monthly decision day
   getSharpeActual: (): Promise<{ days: Record<string, { bought: string; sold: string; note: string; at: string }> }> => req("/api/watchlist?sharpe_actual=1"),
   saveSharpeActual: (date: string, v: { bought: string; sold: string; note: string }): Promise<{ days: Record<string, { bought: string; sold: string; note: string; at: string }> }> =>
