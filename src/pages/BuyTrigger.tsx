@@ -12,7 +12,7 @@ import { useWatchlist } from "../lib/useWatchlist";
 const rsCell = (v: number | null | undefined) => (v == null ? <span className="text-slate-300">—</span> : <span className={v > 0 ? "text-emerald-600 font-semibold" : "text-red-500"}>{v > 0 ? "+" : ""}{fmtNum(v / 100, 2)}</span>);
 
 // the Technical page's own columns (same definitions, same order), with the three Relative Strength columns and the verdict slotted in after RS 3M / RS Δ4W
-const KEEP = ["symbol", "name", "sector", "price", "rs_3m", "rs_chg_4w", "change_pct", "w_pct_1w", "w_pct_1m", "pct_3m", "pct_from_ath", "pct_from_52w_high", "ath_price", "status", "market_cap_cr", "turnover_30d_cr"];
+const KEEP = ["symbol", "name", "sector", "price", "rs_3m", "rs_chg_4w", "change_pct", "w_pct_1w", "w_pct_1m", "pct_3m", "pct_from_ath", "pct_from_52w_high", "status", "market_cap_cr"];
 const COLS: Col[] = (() => {
   const base = KEEP.map((k) => TECH_COLS.find((c) => c.key === k)!).filter(Boolean);
   const rs = (key: string, label: string, weeks: string): Col => ({
@@ -25,7 +25,7 @@ const COLS: Col[] = (() => {
   };
   const at = (k: string) => base.findIndex((c) => c.key === k) + 1;
   const cols = [...base];
-  cols.splice(at("rs_chg_4w"), 0, rs("rs_16w", "RS 16W", "16"), rs("rs_33w", "RS 33W", "33"), rs("rs_52w", "RS 52W", "52"), verdict);
+  cols.splice(at("rs_chg_4w"), 0, rs("rs_16w", "RS 16W", "16"), rs("rs_52w", "RS 52W", "52"), verdict);
   // the text columns (symbol, name, sector) get a wider, equal share; every numeric column below shares one equal width
   const TEXT = new Set(["symbol", "name", "sector"]);
   const wt = (c: Col) => (TEXT.has(c.key) ? 2.4 : 1);
