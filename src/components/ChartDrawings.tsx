@@ -127,6 +127,22 @@ const GROUPS: { id: string; title: string; tools: ToolDef[] }[] = [
   },
 ];
 
+const ALL_TOOLS: ToolDef[] = GROUPS.flatMap((g) => g.tools);
+const lsGet = <T,>(k: string, d: T): T => {
+  try {
+    return JSON.parse(localStorage.getItem(k) || "null") ?? d;
+  } catch {
+    return d;
+  }
+};
+const lsSet = (k: string, v: unknown) => {
+  try {
+    localStorage.setItem(k, JSON.stringify(v));
+  } catch {
+    // best-effort
+  }
+};
+
 function newId() {
   return Math.random().toString(36).slice(2, 10);
 }
@@ -196,6 +212,21 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
   const [hidden, setHidden] = useState(false);
   const [fly, setFly] = useState<{ id: string; top: number; left: number } | null>(null);
   const [lastIn, setLastIn] = useState<Record<string, Tool>>({});
+  // starred tools, and a count of every tool picked: the quick row on the toolbar shows the stars first, then the most used
+  const [favs, setFavs] = useState<Tool[]>(() => lsGet("chartDrawFav", []));
+  const [uses, setUses] = useState<Record<string, number>>(() => lsGet("chartDrawUse", {}));
+  const quick: ToolDef[] = [
+    ...favs.map((id) => ALL_TOOLS.find((t) => t.id === id)).filter(Boolean),
+    ...Object.entries(uses)
+      .sort((a, b) => b[1] - a[1])
+      .map(([id]) => ALL_TOOLS.find((t) => t.id === id))
+      .filter((t): t is ToolDef => !!t && !favs.includes(t.id)),
+  ].slice(0, 6) as ToolDef[];
+  function toggleFav(id: Tool) {
+    const next = favs.includes(id) ? favs.filter((f) => f !== id) : [...favs, id];
+    setFavs(next);
+    lsSet("chartDrawFav", next);
+  }
   const [saveErr, setSaveErr] = useState(false);
   const [, setTick] = useState(0);
 
@@ -536,6 +567,11 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
   }
 
   function pickTool(t: Tool) {
+    if (t !== "cursor") {
+      const next = { ...uses, [t]: (uses[t] ?? 0) + 1 };
+      setUses(next);
+      lsSet("chartDrawUse", next);
+    }
     setTool(t);
     setFly(null);
     setDraft(null);
@@ -1059,6 +1095,16 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
             <path d="M5 3l10 6-4.5 1.2L9 15z" fill="currentColor" />
           </svg>
         </button>
+        {quick.length > 0 && <div className="h-px bg-[#2a2e39] my-0.5 col-span-2" />}
+        {quick.map((t) => (
+          <button key={"q" + t.id} title={`${t.name}${favs.includes(t.id) ? " ★ favourite" : " — most used"}`} onClick={() => pickTool(t.id)} className={btn + " relative" + (tool === t.id ? " !bg-[#2962ff] !text-white" : "")}>
+            <svg width="20" height="20" viewBox="0 0 20 20">
+              {t.icon}
+            </svg>
+            {favs.includes(t.id) && <span className="absolute top-0 right-0.5 text-[8px] text-[#ffb300]">★</span>}
+          </button>
+        ))}
+        {quick.length > 0 && <div className="h-px bg-[#2a2e39] my-0.5 col-span-2" />}
         {GROUPS.map((g) => {
           const cur = g.tools.find((t) => t.id === tool);
           const shown = cur ?? g.tools.find((t) => t.id === lastIn[g.id]) ?? g.tools[0];
@@ -1162,7 +1208,19 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
               <svg width="18" height="18" viewBox="0 0 20 20" className="shrink-0 text-[#b2b5be]">
                 {t.icon}
               </svg>
-              {t.name}
+              <span className="flex-1">{t.name}</span>
+              {uses[t.id] ? <span className="text-[10px] text-[#787b86] tabular-nums">{uses[t.id]}×</span> : null}
+              <span
+                role="button"
+                title={favs.includes(t.id) ? "Remove from favourites" : "Add to favourites (kept in the quick row)"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleFav(t.id);
+                }}
+                className={"text-[15px] leading-none " + (favs.includes(t.id) ? "text-[#ffb300]" : "text-[#4c5060] hover:text-[#ffb300]")}
+              >
+                {favs.includes(t.id) ? "★" : "☆"}
+              </span>
             </button>
           ))}
         </div>

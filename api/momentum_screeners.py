@@ -48,6 +48,7 @@ symbols — manual testing only, never set by the real cron trigger."""
 import csv
 import hmac
 import io
+import json
 import os
 import re
 import sys
@@ -6196,6 +6197,34 @@ CHART_SM_TREND_LEN = 40
 CHART_SM_RANGE_MULT = 0.618
 
 
+# The indicator's Inputs tab (EMAs+Buy+Sell+SmartMoney): every number the Pine script lets you change.
+CHART_IND_DEFAULTS = {
+    "bbLen": 55, "bbSd": 3.7, "trailLen": 34,
+    "d1": 21, "d2": 51, "d3": 222, "w1": 12, "w2": 21, "w3": 33, "m1": 12, "m2": 24, "m3": 36,
+    "rsiLen": 14, "rsiThr": 66, "sm1": 10, "sm2": 20, "smSma": 40, "smMult": 0.618, "smAny": 0,
+}
+CHART_IND_LIMITS = {  # (min, max) per input
+    "bbLen": (5, 300), "bbSd": (0.5, 10), "trailLen": (2, 300), "rsiLen": (2, 100), "rsiThr": (1, 99),
+    "sm1": (2, 200), "sm2": (2, 200), "smSma": (5, 300), "smMult": (0.1, 5), "smAny": (0, 1),
+    **{k: (2, 600) for k in ("d1", "d2", "d3", "w1", "w2", "w3", "m1", "m2", "m3")},
+}
+
+
+def _chart_ind_params(raw):
+    """The user's indicator inputs from the ?ind=<json> query value: only known keys, clamped to sane ranges."""
+    out = dict(CHART_IND_DEFAULTS)
+    try:
+        got = json.loads(raw) if raw else {}
+    except Exception:
+        got = {}
+    if isinstance(got, dict):
+        for k, (lo, hi) in CHART_IND_LIMITS.items():
+            v = got.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi:
+                out[k] = v if isinstance(CHART_IND_DEFAULTS[k], float) else int(v)
+    return out
+
+
 _CHART_YAHOO_CACHE = {}  # (ticker, interval) -> (fetched_at, rows): Yahoo only supplies the OLD bars (the NSE store covers the recent ones), so 6 hours is plenty
 _CHART_RESULT_CACHE = {}  # (symbol, range, tf) -> (computed_at, chart): the finished payload, 5 minutes
 
@@ -6341,12 +6370,13 @@ def _chart_merge_store(symbol, rows, tf="w"):
         return rows
 
 
-def _run_chart_data(symbol, range_param, tf="w"):
-    key = (symbol, range_param, tf)
+def _run_chart_data(symbol, range_param, tf="w", ind=None):
+    ind = ind or CHART_IND_DEFAULTS
+    key = (symbol, range_param, tf, tuple(sorted(ind.items())))
     hit = _CHART_RESULT_CACHE.get(key)
     if hit and time.time() - hit[0] < 300:
         return hit[1]
-    chart = _run_chart_data_uncached(symbol, range_param, tf)
+    chart = _run_chart_data_uncached(symbol, range_param, tf, ind)
     if chart is not None:
         if len(_CHART_RESULT_CACHE) > 300:
             _CHART_RESULT_CACHE.pop(next(iter(_CHART_RESULT_CACHE)))
@@ -6354,7 +6384,8 @@ def _run_chart_data(symbol, range_param, tf="w"):
     return chart
 
 
-def _run_chart_data_uncached(symbol, range_param, tf="w"):
+def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
+    ind = ind or CHART_IND_DEFAULTS
     """tf: "d" daily, "w" weekly (the account's own timeframe — all three signal
     systems are weekly in the Pine script, so markers are weekly-only), "m"
     monthly (aggregated from the weekly series)."""
@@ -6375,11 +6406,11 @@ def _run_chart_data_uncached(symbol, range_param, tf="w"):
     ohlc4 = [(r[1] + r[2] + r[3] + r[4]) / 4 for r in rows]
 
     # ── system 2: myLongTermInvestingStrategy's own 12W/21W/33W ribbon
-    rib = CHART_RIBBON_BY_TF.get(tf, CHART_RIBBON_PERIODS)
+    rib = tuple(int(ind[f"{tf}{i}"]) for i in (1, 2, 3)) if tf in ("d", "w", "m") else CHART_RIBBON_PERIODS
     ema1 = _chart_ema(ohlc4, rib[0])
     ema2 = _chart_ema(ohlc4, rib[1])
     slow_ema = _chart_ema(ohlc4, rib[2])  # ema3 in the Pine script (222D / 33W / 36M)
-    rsi_series = _val_rsi_series(pd.Series(closes), CHART_RSI_PERIOD)
+    rsi_series = _val_rsi_series(pd.Series(closes), int(ind["rsiLen"]))
     rsi = [round(float(v), 2) if pd.notna(v) else None for v in rsi_series]
 
     # Guard on slow_ema (33W, the longest warmup of the three ribbon
@@ -6389,28 +6420,28 @@ def _run_chart_data_uncached(symbol, range_param, tf="w"):
         slow_ema[i] is not None and closes[i] > ema1[i] and closes[i] > ema2[i] and closes[i] > slow_ema[i]
         for i in range(n)
     ]
-    mltis_buy_raw = [bool(ribbon_aligned[i]) and rsi[i] is not None and rsi[i] > CHART_RSI_THRESHOLD for i in range(n)]
+    mltis_buy_raw = [bool(ribbon_aligned[i]) and rsi[i] is not None and rsi[i] > ind["rsiThr"] for i in range(n)]
     mltis_buy = [mltis_buy_raw[i] and not (i > 0 and mltis_buy_raw[i - 1]) and i > 0 for i in range(n)]
     mltis_sell = [i > 0 and slow_ema[i - 1] is not None and slow_ema[i] is not None and closes[i - 1] >= slow_ema[i - 1] and closes[i] < slow_ema[i] for i in range(n)]
 
     # ── system 1: quantBollinger — 55W SMA basis, upper = basis +
     # 3.7*stdev (population stdev, ddof=0 — matches Pine's ta.stdev,
     # NOT pandas' default sample stdev), 34W EMA trail.
-    qb_basis = _chart_sma(closes, CHART_QB_BASIS_LEN)
-    qb_std = pd.Series(closes).rolling(CHART_QB_BASIS_LEN).std(ddof=0)
-    qb_upper = [round(qb_basis[i] + CHART_QB_BAND_SD * float(qb_std.iloc[i]), 2) if qb_basis[i] is not None and pd.notna(qb_std.iloc[i]) else None for i in range(n)]
-    qb_trail = _chart_ema(ohlc4, CHART_QB_TRAIL_LEN)
+    qb_basis = _chart_sma(closes, int(ind["bbLen"]))
+    qb_std = pd.Series(closes).rolling(int(ind["bbLen"])).std(ddof=0)
+    qb_upper = [round(qb_basis[i] + ind["bbSd"] * float(qb_std.iloc[i]), 2) if qb_basis[i] is not None and pd.notna(qb_std.iloc[i]) else None for i in range(n)]
+    qb_trail = _chart_ema(ohlc4, int(ind["trailLen"]))
     qb_buy = [i > 0 and qb_upper[i - 1] is not None and qb_upper[i] is not None and closes[i - 1] <= qb_upper[i - 1] and closes[i] > qb_upper[i] for i in range(n)]
     qb_sell = [i > 0 and qb_trail[i - 1] is not None and qb_trail[i] is not None and closes[i - 1] >= qb_trail[i - 1] and closes[i] < qb_trail[i] for i in range(n)]
 
     # ── system 3: SmartMoney (Vivek Equity Tool) — ported verbatim,
     # including the bar-to-bar carried state machine (smCondition).
-    sm_fast1 = _chart_ema(closes, CHART_SM_FAST1)
-    sm_fast2 = _chart_ema(closes, CHART_SM_FAST2)
-    sm_trend = _chart_sma(closes, CHART_SM_TREND_LEN)
+    sm_fast1 = _chart_ema(closes, int(ind["sm1"]))
+    sm_fast2 = _chart_ema(closes, int(ind["sm2"]))
+    sm_trend = _chart_sma(closes, int(ind["smSma"]))
     tr = [highs[i] - lows[i] if i == 0 else max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1])) for i in range(n)]
-    sm_atr_raw = _chart_wilder_rma(tr, CHART_SM_TREND_LEN)
-    sm_atr = [round(v * CHART_SM_RANGE_MULT, 4) if v is not None else None for v in sm_atr_raw]
+    sm_atr_raw = _chart_wilder_rma(tr, int(ind["smSma"]))
+    sm_atr = [round(v * ind["smMult"], 4) if v is not None else None for v in sm_atr_raw]
 
     sm_buy, sm_sell, sm_close = [False] * n, [False] * n, [False] * n
     sm_ch_top, sm_ch_bot = [None] * n, [None] * n
@@ -6445,8 +6476,10 @@ def _run_chart_data_uncached(symbol, range_param, tf="w"):
         sm_close[i] = prev_condition != 0 and close_cond
         prev_condition = condition
 
-    if tf != "w":  # the Pine script gates every signal to the weekly chart: lines only on D / M
-        qb_buy = qb_sell = mltis_buy = mltis_sell = sm_buy = sm_sell = sm_close = [False] * n
+    if tf != "w":  # the Pine script gates every signal to the weekly chart: lines only on D / M (SmartMoney can opt in to any timeframe)
+        qb_buy = qb_sell = mltis_buy = mltis_sell = [False] * n
+        if not ind["smAny"]:
+            sm_buy = sm_sell = sm_close = [False] * n
 
     bars = []
     for i, r in enumerate(rows):
@@ -7375,7 +7408,7 @@ class handler(BaseHTTPRequestHandler):
             tf_param = (query.get("tf") or ["w"])[0]
             if tf_param not in CHART_RANGE_BARS:
                 tf_param = "w"
-            chart = _run_chart_data(chart_symbol.upper(), range_param, tf_param)
+            chart = _run_chart_data(chart_symbol.upper(), range_param, tf_param, _chart_ind_params((query.get("ind") or [""])[0]))
             if chart is None:
                 send_json(self, 502, {"error": f"chart data fetch failed for {chart_symbol}"})
             else:

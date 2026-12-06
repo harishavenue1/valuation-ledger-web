@@ -5,6 +5,7 @@ import { BandSeries } from "./BandSeries";
 import { MarkerEvent, MarkersPrimitive } from "./ChartMarkers";
 import { AnchorSpec, computeAvwap } from "../lib/avwap";
 import ChartDrawings, { ChartHandle } from "./ChartDrawings";
+import { DEFAULT_IND, IndSettings, hexA } from "../lib/indicator";
 
 // 2026-09-27 ("start with the chart") — the app's other charts
 // (StrategicAlpha's TimeSeriesChart, PortfolioAllocation's SectorDonut)
@@ -199,22 +200,21 @@ function formatCrosshairDate(t: Time): string {
 // uparrow instead of down arrow"), matching the other buy-side
 // markers (QB/SM Entry) instead of Pine's original above-bar
 // down-arrow placement.
-function buildMarkerEvents(bars: ChartBar[]): MarkerEvent[] {
+function buildMarkerEvents(bars: ChartBar[], extPct: number): MarkerEvent[] {
   const ev: MarkerEvent[] = [];
   for (const b of bars) {
     const time = toUnixSeconds(b.date);
     const base = { time, high: b.high, low: b.low, close: b.close };
-    // the EMA-ribbon exit and the QB trail break usually land on the same
-    // week; TradingView draws one small triangle for them, not two shapes
-    if (b.qb_sell || b.mltis_sell) ev.push({ ...base, kind: "sell" });
-    if (b.mltis_buy) ev.push({ ...base, kind: "rsi" });
+    if (b.qb_sell) ev.push({ ...base, kind: "qbSell" });
+    if (b.mltis_sell) ev.push({ ...base, kind: "mltisSell" });
+    if (b.mltis_buy) ev.push({ ...base, kind: "mltisBuy" });
     if (b.qb_buy) ev.push({ ...base, kind: "qbBuy" });
     if (b.sm_buy) ev.push({ ...base, kind: "smEntry" });
     if (b.sm_sell) ev.push({ ...base, kind: "smSell" });
     if (b.sm_close) ev.push({ ...base, kind: "smClose" });
   }
-  // Pine's "Slow EMA Extension Alert" (extensionPct = 50): the bar where the close first
-  // gets 50%+ above / below the slow EMA. Alert-only in Pine, drawn as a small tag here.
+  // Pine's "Slow EMA Extension Alert": the bar where the close first gets extPct % above / below the slow EMA
+  // (alert-only in Pine, drawn as a small tag here)
   for (let i = 1; i < bars.length; i++) {
     const b = bars[i];
     const pv = bars[i - 1];
@@ -222,8 +222,8 @@ function buildMarkerEvents(bars: ChartBar[]): MarkerEvent[] {
     const d = ((b.close - b.slow_ema) / b.slow_ema) * 100;
     const dp = ((pv.close - pv.slow_ema) / pv.slow_ema) * 100;
     const base = { time: toUnixSeconds(b.date), high: b.high, low: b.low, close: b.close };
-    if (d >= 50 && dp < 50) ev.push({ ...base, kind: "extUp" });
-    if (d <= -50 && dp > -50) ev.push({ ...base, kind: "extDown" });
+    if (d >= extPct && dp < extPct) ev.push({ ...base, kind: "extUp" });
+    if (d <= -extPct && dp > -extPct) ev.push({ ...base, kind: "extDown" });
   }
   return ev;
 }
@@ -236,6 +236,8 @@ export default function CandlestickChart({
   pickMode = false,
   onPick,
   drawKey,
+  ind = DEFAULT_IND,
+  tf = "w",
 }: {
   bars: ChartBar[];
   lines?: LineVisibility;
@@ -243,11 +245,15 @@ export default function CandlestickChart({
   anchors?: AnchorSpec[]; // optional anchored VWAPs — none unless the user switches one on
   pickMode?: boolean; // next click on a bar sets an anchor date
   onPick?: (date: string) => void;
+  ind?: IndSettings; // the user's indicator: colours, marker shapes, on/off per timeframe
+  tf?: "d" | "w" | "m";
   drawKey?: string; // stock symbol: switches the drawing tools on and keys the saved drawings
 }) {
   const [handle, setHandle] = useState<ChartHandle | null>(null);
   const pickRef = useRef({ pickMode, onPick });
   pickRef.current = { pickMode, onPick };
+  const indOn = !ind.hidden && ind.vis[tf];
+  const indKey = JSON.stringify([ind.style, indOn, ind.inputs.extPct]);
   const anchorsKey = JSON.stringify((anchors ?? []).filter((a) => a.enabled && a.date));
   const containerRef = useRef<HTMLDivElement>(null);
   // OHLC readout under the cursor (TradingView's top-left legend); the latest bar when the cursor is off the chart
@@ -312,40 +318,48 @@ export default function CandlestickChart({
 
     const toPoints = (key: keyof ChartBar) => bars.filter((b) => b[key] != null).map((b) => ({ time: toUnixSeconds(b.date), value: b[key] as number }));
 
-    if (lines.ema1) {
-      const s = chart.addSeries(LineSeries, { color: EMA1_COLOR, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+    if (indOn && lines.ema1) {
+      const s = chart.addSeries(LineSeries, { color: ind.style.ema1, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
       s.setData(toPoints("ema1"));
     }
-    if (lines.ema2) {
-      const s = chart.addSeries(LineSeries, { color: EMA2_COLOR, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+    if (indOn && lines.ema2) {
+      const s = chart.addSeries(LineSeries, { color: ind.style.ema2, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
       s.setData(toPoints("ema2"));
     }
-    if (lines.slowEma) {
+    if (indOn && lines.slowEma) {
       // 2026-09-27 ("green patch was supposed to be only for the
       // smart money band but you made full lower half") — this was
       // briefly an Area series with a gradient glow underneath, which
       // was the wrong element to shade. Plain line, like every other
       // EMA here.
-      const s = chart.addSeries(LineSeries, { color: SLOW_EMA_COLOR, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+      const s = chart.addSeries(LineSeries, { color: ind.style.ema3, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
       s.setData(toPoints("slow_ema"));
     }
-    if (lines.qbUpper) {
+    if (indOn && lines.qbUpper) {
       const s = chart.addSeries(LineSeries, { color: QB_UPPER_COLOR, lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false });
       s.setData(toPoints("qb_upper"));
     }
-    if (lines.qbTrail) {
+    if (indOn && lines.qbTrail) {
       const s = chart.addSeries(LineSeries, { color: QB_TRAIL_COLOR, lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false });
       s.setData(toPoints("qb_trail"));
     }
-    if (lines.smLines) {
-      const trend = chart.addSeries(LineSeries, { color: SM_TREND_COLOR, lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
-      trend.setData(toPoints("sm_trend"));
-      const fast1 = chart.addSeries(LineSeries, { color: SM_FAST1_COLOR, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-      fast1.setData(toPoints("sm_fast1"));
-      const fast2 = chart.addSeries(LineSeries, { color: SM_FAST2_COLOR, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-      fast2.setData(toPoints("sm_fast2"));
+    if (indOn && lines.smLines) {
+      // Pine colours the trend line by state: orange inside the range zone, teal trending up, maroon trending down
+      const trend = chart.addSeries(LineSeries, { color: ind.style.smTrend1, lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
+      trend.setData(
+        bars
+          .filter((b) => b.sm_trend != null)
+          .map((b) => {
+            const top = b.sm_ch_top ?? b.sm_trend!;
+            const bot = b.sm_ch_bot ?? b.sm_trend!;
+            const inRange = (b.open <= top || b.close <= top) && (b.open >= bot || b.close >= bot);
+            const dir = inRange ? 0 : b.close >= b.sm_trend! ? 1 : -1;
+            return { time: toUnixSeconds(b.date), value: b.sm_trend as number, color: dir === 0 ? ind.style.smTrend0 : dir === 1 ? ind.style.smTrend1 : ind.style.smTrend2 };
+          }),
+      );
     }
-    if (lines.smChannel) {
+
+    if (indOn && lines.smChannel) {
       // 2026-09-28 — rebuilt as a real filled band via BandSeries.ts's
       // custom series plugin, after finding the actual cause of the
       // earlier zigzag (see that file's own module comment — the
@@ -357,8 +371,8 @@ export default function CandlestickChart({
         .filter((b) => b.sm_ch_top != null && b.sm_ch_bot != null)
         .map((b) => ({ time: toUnixSeconds(b.date), top: b.sm_ch_top as number, bottom: b.sm_ch_bot as number }));
       const band = chart.addCustomSeries(new BandSeries((t) => chart.timeScale().timeToCoordinate(t), bandData), {
-        fillColor: SM_CHANNEL_FILL,
-        borderColor: SM_CHANNEL_BORDER,
+        fillColor: hexA(ind.style.smChannel, 0.1),
+        borderColor: hexA(ind.style.smChannel, 0.45),
         borderWidth: 1,
         priceLineVisible: false,
         lastValueVisible: false,
@@ -429,7 +443,7 @@ export default function CandlestickChart({
 
     candleRef = candleSeries;
     candleSeries.setData(bars.map((b) => ({ time: toUnixSeconds(b.date), open: b.open, high: b.high, low: b.low, close: b.close })));
-    candleSeries.attachPrimitive(new MarkersPrimitive(buildMarkerEvents(bars)));
+    if (indOn) candleSeries.attachPrimitive(new MarkersPrimitive(buildMarkerEvents(bars, ind.inputs.extPct), ind.style));
     chart.subscribeClick((param) => {
       if (!pickRef.current.pickMode || typeof param.time !== "number") return;
       pickRef.current.onPick?.(new Date(param.time * 1000).toISOString().slice(0, 10));
@@ -497,7 +511,7 @@ export default function CandlestickChart({
       chart?.remove();
       setHandle(null);
     };
-  }, [bars, lines, levels, anchorsKey]);
+  }, [bars, lines, levels, anchorsKey, indKey]);
 
   const idx = hoverDate != null && byDate.has(hoverDate) ? (byDate.get(hoverDate) as number) : bars.length - 1;
   const cur = bars[idx];
