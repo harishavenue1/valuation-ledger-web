@@ -24,7 +24,7 @@ const COLS: Col[] = (() => {
     { w: 5.2, key: "rs_16w", label: "RS 16W %", title: "Relative Strength vs the Nifty 500 over 16 weeks: how much more (or less) the stock gained than the index", render: (r) => rsCell(r.rs_16w) },
     { w: 5.2, key: "rs_33w", label: "RS 33W %", title: "Relative Strength vs the Nifty 500 over 33 weeks", render: (r) => rsCell(r.rs_33w) },
     { w: 5.2, key: "rs_52w", label: "RS 52W %", title: "Relative Strength vs the Nifty 500 over 52 weeks", render: (r) => rsCell(r.rs_52w) },
-    { w: 5.2, key: "rs_min", label: "Weakest %", title: "The lowest of the three: how far above zero the stock is on its weakest look-back", render: (r) => <span className="font-semibold">{fmtNum(r.rs_min, 1)}</span> },
+    { w: 5.2, key: "rs_min", label: "Weakest %", title: "The lowest of the three: how far above zero the stock is on its weakest look-back", render: (r) => (r.rs_min == null ? <span className="text-slate-300">—</span> : <span className="font-semibold">{fmtNum(r.rs_min, 1)}</span>) },
     { w: 4.4, key: "rs_3m", label: "RS 3M", title: "Technical page: percentile (1-99) of the 3-month return among the NSE 750", render: (r) => (r.rs_3m == null ? "—" : <span className={`font-semibold ${rsTone(r.rs_3m)}`}>{r.rs_3m}</span>) },
     { w: 4.2, key: "change_pct", label: "Day %", render: (r) => <Signed v={r.change_pct} digits={1} /> },
     { w: 4.2, key: "pct_3m", label: "3M %", render: (r) => <Signed v={r.pct_3m} digits={1} /> },
@@ -35,8 +35,8 @@ const COLS: Col[] = (() => {
   return W.map(({ w, ...c }) => ({ ...c, width: (w / total) * 100 }));
 })();
 
-type Chip = "trigger" | "two" | "mine";
-const CHIPS: [Chip, string][] = [["trigger", "All three above 0"], ["two", "Two of three"], ["mine", "My stocks"]];
+type Chip = "trigger" | "two" | "all" | "mine";
+const CHIPS: [Chip, string][] = [["trigger", "All three above 0"], ["two", "Two of three"], ["all", "All 750"], ["mine", "My stocks"]];
 
 export default function BuyTrigger() {
   const { bundle } = useData();
@@ -46,18 +46,20 @@ export default function BuyTrigger() {
   const [chip, setChip] = useState<Chip>("trigger");
   const tech: any = bundle.momentum_screeners.chartistRs;
   const owned = useMemo(() => new Set(((bundle.momentum_screeners.portfolioAllocation?.rows ?? []) as any[]).filter((r) => !r.is_fund).map((r) => r.symbol as string)), [bundle.momentum_screeners.portfolioAllocation]);
+  // the same stock list as the Technical page's "All 750" (the NSE 750); a stock without 52 weeks of stored history has no RS figure yet and shows dashes
   const all = useMemo(
     () =>
       ((tech?.rows ?? []) as any[])
-        .filter((r) => r.in750 !== false && r.rs_16w != null && r.rs_33w != null && r.rs_52w != null)
+        .filter((r) => r.in750 !== false)
         .map((r) => {
-          const rs = [r.rs_16w, r.rs_33w, r.rs_52w] as number[];
-          return { ...r, rs_min: Math.min(...rs), n_pos: rs.filter((x) => x > 0).length, mine: owned.has(r.symbol) };
+          const rs = [r.rs_16w, r.rs_33w, r.rs_52w] as (number | null | undefined)[];
+          const full = rs.every((x) => x != null);
+          return { ...r, rs_min: full ? Math.min(...(rs as number[])) : null, n_pos: rs.filter((x) => x != null && x > 0).length, full, mine: owned.has(r.symbol) };
         })
-        .sort((a, b) => b.rs_min - a.rs_min),
+        .sort((a, b) => (b.rs_min ?? -1e9) - (a.rs_min ?? -1e9) || (b.rs_3m ?? 0) - (a.rs_3m ?? 0)),
     [tech, owned],
   );
-  const pick = (c: Chip) => all.filter((r) => (c === "trigger" ? r.n_pos === 3 : c === "two" ? r.n_pos === 2 : r.mine));
+  const pick = (c: Chip) => all.filter((r) => (c === "trigger" ? r.full && r.n_pos === 3 : c === "two" ? r.full && r.n_pos === 2 : c === "mine" ? r.mine : true));
   const rows = useMemo(() => pick(chip), [all, chip]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!ready) return <ScreenerLoading label="Buy Trigger" />;
   const b = tech?.bench ?? {};
@@ -69,10 +71,10 @@ export default function BuyTrigger() {
       </div>
       <p className="text-xs text-slate-500 mb-3">
         Relative Strength is bharatTrader's indicator: (stock ÷ stock L weeks ago) ÷ (Nifty 500 ÷ Nifty 500 L weeks ago) − 1, shown here in %. A positive number means the stock gained more than the index over that look-back.
-        A buy trigger is all three (16W, 33W, 52W) above zero. {all.length ? `${pick("trigger").length} of ${all.length} NSE 750 stocks pass (prices to ${tech?.as_of}).` : ""}
+        A buy trigger is all three (16W, 33W, 52W) above zero. {all.length ? `${pick("trigger").length} of ${all.length} stocks on the Technical page's list pass (prices to ${tech?.as_of}).` : ""}
         {b["16w"] != null ? ` Nifty 500 over the same windows: ${b["16w"]}% (16W), ${b["33w"]}% (33W), ${b["52w"]}% (52W).` : ""} Click a heading to sort. Educational — not advice.
       </p>
-      {all.length === 0 ? (
+      {!all.some((r) => r.full) ? (
         <div className="text-sm text-slate-500 border border-slate-200 rounded p-6 text-center">The Technical page's latest refresh does not carry the 16/33/52-week numbers yet. Refresh it from its own page (the daily technicals run), then come back.</div>
       ) : (
         <>
@@ -83,7 +85,7 @@ export default function BuyTrigger() {
               </button>
             ))}
           </div>
-          <GenericTable rows={rows} cols={COLS} navigate={navigate} minWidth={1200} fullHeight watchlist={watchlist} emptyMessage="No stock has all three above zero right now." />
+          <GenericTable rows={rows} cols={COLS} navigate={navigate} minWidth={1200} fullHeight watchlist={watchlist} emptyMessage="No stock matches this filter right now." />
         </>
       )}
     </div>
