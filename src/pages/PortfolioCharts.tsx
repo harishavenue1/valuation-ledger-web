@@ -17,6 +17,9 @@ import { AnchorSpec, DEFAULT_ANCHORS, computeAvwap } from "../lib/avwap";
 // (localStorage, loaded once at mount) so a toggle sticks across
 // visits instead of resetting to the Pine script's own defaults every
 // time.
+let journalP: Promise<{ entries: any[]; sells?: any[] }> | null = null;
+const journalOnce = () => (journalP ??= api.getJournal().catch((e) => { journalP = null; throw e; }));
+
 const LINES_STORAGE_KEY = "portfolioChartsLines";
 const LINE_TOGGLES: { key: keyof LineVisibility; label: string }[] = [
   { key: "logScale", label: "Log Scale (price axis)" },
@@ -30,6 +33,7 @@ const LINE_TOGGLES: { key: keyof LineVisibility; label: string }[] = [
   { key: "volume", label: "Volume" },
   { key: "rsi", label: "RSI pane" },
   { key: "avgBuy", label: "My average buy price" },
+  { key: "tradeMarks", label: "My buys & sells (ledger)" },
   { key: "lvlAth", label: "ATH level" },
   { key: "lvl8", label: "Prior high 2M (8W)" },
   { key: "lvl13", label: "Prior high 3M (13W)" },
@@ -124,6 +128,27 @@ export default function PortfolioCharts() {
     return m;
   }, [bundle.momentum_screeners.portfolioAllocation]);
   const avgPrice = pfAvg.get(symbol) ?? null;
+
+  // your ledger: buys and sells from the Trade Journal for this stock, plus the average buy date of what you still hold (from the tradebooks, via Portfolio Allocation)
+  const [journal, setJournal] = useState<{ entries: any[]; sells?: any[] } | null>(null);
+  useEffect(() => {
+    let live = true;
+    journalOnce().then((j) => live && setJournal(j)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  const trades = useMemo(() => {
+    const out: { date: string; side: "B" | "S" | "AVG"; qty?: number; price?: number }[] = [];
+    for (const e of journal?.entries ?? []) if (e.symbol === symbol && e.date && e.qty > 0) out.push({ date: e.date, side: "B", qty: e.qty, price: e.price });
+    for (const e of journal?.sells ?? []) if (e.symbol === symbol && e.date && e.qty > 0) out.push({ date: e.date, side: "S", qty: e.qty, price: e.price });
+    const row = (bundle.momentum_screeners.portfolioAllocation?.rows ?? []).find((r: any) => r.symbol === symbol);
+    if (row && row.hold_days > 0 && row.avg_price > 0) {
+      const d = new Date(Date.now() - row.hold_days * 86400000).toISOString().slice(0, 10);
+      out.push({ date: d, side: "AVG", price: Number(row.avg_price) });
+    }
+    return out;
+  }, [journal, symbol, bundle.momentum_screeners.portfolioAllocation]);
 
   const pfHoldings = useMemo(() => {
     const rows = bundle.momentum_screeners.portfolioAllocation?.rows ?? [];
@@ -714,6 +739,7 @@ export default function PortfolioCharts() {
                 ind={ind}
                 tf={tf}
                 avgPrice={avgPrice}
+                trades={trades}
                 pickMode={pickIdx != null}
                 onPick={(d) => {
                   if (pickIdx == null) return;

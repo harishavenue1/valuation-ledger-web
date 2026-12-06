@@ -3,6 +3,7 @@ import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSerie
 import { ChartBar, ChartLevel } from "../lib/api";
 import { BandSeries } from "./BandSeries";
 import { MarkerEvent, MarkersPrimitive } from "./ChartMarkers";
+import { TradeMark, TradeMarksPrimitive } from "./TradeMarks";
 import { AnchorSpec, computeAvwap } from "../lib/avwap";
 import ChartDrawings, { ChartHandle, TOOLBAR_W } from "./ChartDrawings";
 import { DEFAULT_IND, IndSettings, hexA } from "../lib/indicator";
@@ -83,6 +84,7 @@ export interface LineVisibility {
   // everything else here rather than its own separate piece of state.
   rsi: boolean; // RSI pane under the price chart
   avgBuy: boolean; // a line at your average buy price (held stocks)
+  tradeMarks: boolean; // your buys and sells from the ledger, pinned to their bar
   logScale: boolean;
 }
 export const DEFAULT_LINE_VISIBILITY: LineVisibility = {
@@ -102,6 +104,7 @@ export const DEFAULT_LINE_VISIBILITY: LineVisibility = {
   lvlAth: true,
   rsi: true,
   avgBuy: true,
+  tradeMarks: true,
   logScale: true,
 };
 
@@ -245,6 +248,7 @@ export default function CandlestickChart({
   ind = DEFAULT_IND,
   tf = "w",
   avgPrice = null,
+  trades,
 }: {
   bars: ChartBar[];
   lines?: LineVisibility;
@@ -256,6 +260,7 @@ export default function CandlestickChart({
   ind?: IndSettings; // the user's indicator: colours, marker shapes, on/off per timeframe
   tf?: "d" | "w" | "m";
   avgPrice?: number | null; // your average buy price when you hold the stock
+  trades?: { date: string; side: "B" | "S" | "AVG"; qty?: number; price?: number }[]; // your ledger trades for this stock (AVG = average buy date of what you hold)
   drawKey?: string; // stock symbol: switches the drawing tools on and keys the saved drawings
 }) {
   const [handle, setHandle] = useState<ChartHandle | null>(null);
@@ -265,6 +270,7 @@ export default function CandlestickChart({
   const pickRef = useRef({ pickMode, onPick });
   pickRef.current = { pickMode, onPick };
   const indOn = !ind.hidden && ind.vis[tf];
+  const tradesKey = JSON.stringify(trades ?? []);
   const indKey = JSON.stringify([ind.style, indOn, ind.inputs.extPct, ind.inputs.rsiThr, ind.inputs.rsiLow]);
   const anchorsKey = JSON.stringify((anchors ?? []).filter((a) => a.enabled && a.date));
   const containerRef = useRef<HTMLDivElement>(null);
@@ -468,6 +474,29 @@ export default function CandlestickChart({
 
     candleRef = candleSeries;
     candleSeries.setData(bars.map((b) => ({ time: toUnixSeconds(b.date), open: b.open, high: b.high, low: b.low, close: b.close })));
+    if (trades?.length && lines.tradeMarks !== false) {
+      // snap each trade date to the bar that contains it: the last bar starting on or before the date
+      const per = new Map<string, TradeMark & { q: number; v: number }>();
+      for (const t of trades) {
+        let bi = -1;
+        for (let i = bars.length - 1; i >= 0; i--) if (bars[i].date <= t.date) { bi = i; break; }
+        if (bi < 0) continue;
+        const b = bars[bi];
+        const time = toUnixSeconds(b.date);
+        if (t.side === "AVG") {
+          const d = new Date(t.date + "T00:00:00Z");
+          per.set(`AVG|${b.date}`, { time, side: "AVG", high: b.high, low: b.low, price: t.price, label: `avg buy ≈ ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} '${String(d.getUTCFullYear()).slice(2)}`, q: 0, v: 0 });
+          continue;
+        }
+        const k = `${t.side}|${b.date}`;
+        const cur = per.get(k) ?? { time, side: t.side, high: b.high, low: b.low, label: "", q: 0, v: 0 };
+        cur.q += t.qty ?? 0;
+        cur.v += (t.qty ?? 0) * (t.price ?? 0);
+        per.set(k, cur);
+      }
+      const marks: TradeMark[] = [...per.values()].map((m) => (m.side === "AVG" ? m : { ...m, label: `${m.side} ${m.q.toLocaleString("en-IN")}${m.q && m.v ? ` @ ${Math.round(m.v / m.q).toLocaleString("en-IN")}` : ""}` }));
+      candleSeries.attachPrimitive(new TradeMarksPrimitive(marks));
+    }
     if (indOn) candleSeries.attachPrimitive(new MarkersPrimitive(buildMarkerEvents(bars, ind.inputs.extPct), ind.style));
     chart.subscribeClick((param) => {
       if (!pickRef.current.pickMode || typeof param.time !== "number") return;
@@ -552,7 +581,7 @@ export default function CandlestickChart({
       chart?.remove();
       setHandle(null);
     };
-  }, [bars, lines, levels, anchorsKey, indKey, avgPrice]);
+  }, [bars, lines, levels, anchorsKey, indKey, avgPrice, tradesKey]);
 
   const idx = hoverDate != null && byDate.has(hoverDate) ? (byDate.get(hoverDate) as number) : bars.length - 1;
   const cur = bars[idx];
