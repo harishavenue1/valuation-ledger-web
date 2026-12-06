@@ -397,7 +397,7 @@ export default function CandlestickChart({
       }
       rsiS.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.08 } });
       const pane = chart.panes()[1];
-      if (pane) pane.setHeight(Math.max(90, Math.round(chart.paneSize(0).height * 0.34)));
+      if (pane) pane.setHeight(Math.max(64, Math.min(110, Math.round(chart.paneSize(0).height * 0.18))));
     }
 
     // Volume as a low-profile histogram in the bottom ~20% of the pane,

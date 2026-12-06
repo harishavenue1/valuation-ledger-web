@@ -218,14 +218,14 @@ export default function PortfolioCharts() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [sortedHoldings, currentIndex, source]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [range, setRange] = useState<"6mo" | "1y" | "2y" | "5y">("2y");
+  const [range, setRange] = useState<"6mo" | "1y" | "2y" | "5y">("5y");
   // D / W / M. Signals (RSI>66, QB, SM markers) are weekly-only, as in the Pine
   // script; D and M show candles, volume, the EMA/band lines and the levels.
   const [tf, setTf] = useState<"d" | "w" | "m">("w");
   const sfx = tf === "d" ? "D" : tf === "m" ? "M" : "W";
   function pickTf(next: "d" | "w" | "m") {
     setTf(next);
-    setRange(next === "d" ? "1y" : next === "w" ? "2y" : "5y");
+    setRange(next === "d" ? "1y" : next === "w" ? "5y" : "5y");
   }
   const [data, setData] = useState<ChartResponse | null>(null);
   const [loading, setLoading] = useState(true);
