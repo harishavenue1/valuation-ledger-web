@@ -12,6 +12,7 @@ export interface IndInputs {
   rsiLen: number;
   rsiThr: number;
   extPct: number; // slow-EMA extension threshold, %
+  rsiLow: number; // the RSI pane's lower dashed level
   sm1: number; sm2: number; smSma: number; smMult: number; // SmartMoney
   smAny: boolean; // show SmartMoney shapes on any timeframe
 }
@@ -19,7 +20,7 @@ export interface IndInputs {
 export const DEFAULT_INPUTS: IndInputs = {
   bbLen: 55, bbSd: 3.7, trailLen: 34,
   d1: 21, d2: 51, d3: 222, w1: 12, w2: 21, w3: 33, m1: 12, m2: 24, m3: 36,
-  rsiLen: 14, rsiThr: 66, extPct: 50,
+  rsiLen: 14, rsiThr: 66, extPct: 50, rsiLow: 42.5,
   sm1: 10, sm2: 20, smSma: 40, smMult: 0.618, smAny: false,
 };
 
@@ -112,7 +113,7 @@ export function saveInd(v: IndSettings) {
 export function serverInputs(i: IndInputs): Record<string, number> | null {
   const out: Record<string, number> = {};
   for (const k of Object.keys(DEFAULT_INPUTS) as (keyof IndInputs)[]) {
-    if (k === "extPct") continue;
+    if (k === "extPct" || k === "rsiLow") continue;
     const v = Number(i[k]);
     if (v !== Number(DEFAULT_INPUTS[k])) out[k] = v;
   }

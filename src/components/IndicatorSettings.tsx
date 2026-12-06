@@ -141,6 +141,7 @@ export default function IndicatorSettings({
               <Group title="EMA ribbon">
                 <NumRow label="RSI length (periods)" v={I.rsiLen} set={(n) => inp("rsiLen", n)} />
                 <NumRow label="RSI threshold" v={I.rsiThr} set={(n) => inp("rsiThr", n)} />
+                <NumRow label="RSI pane — lower level" v={I.rsiLow} set={(n) => inp("rsiLow", n)} step={0.5} />
               </Group>
               <Group title="Extension alert">
                 <NumRow label="Slow EMA extension threshold (%)" v={I.extPct} set={(n) => inp("extPct", n)} />

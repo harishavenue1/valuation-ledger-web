@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { IChartApi, ISeriesApi } from "lightweight-charts";
 import { api, ChartBar } from "../lib/api";
 import { CloseIcon, CopyIcon, EyeIcon, PinIcon, TrashIcon, UndoIcon } from "./icons";
@@ -10,6 +11,8 @@ import { CloseIcon, CopyIcon, EyeIcon, PinIcon, TrashIcon, UndoIcon } from "./ic
 // scales on every frame, so drawings follow pan / zoom / log scale and
 // survive switching between D / W / M (a point is a moment, not a bar).
 // Saved per stock in the database (api/watchlist.py "chart_draw").
+
+export const TOOLBAR_W = 44; // the left banner
 
 export interface ChartHandle {
   chart: IChartApi;
@@ -599,7 +602,7 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
 
   // ---- rendering shapes ------------------------------------------------------
   const plotW = handle ? handle.chart.timeScale().width() : 0;
-  const plotH = handle ? Math.max(0, handle.container.clientHeight - handle.chart.timeScale().height()) : 0;
+  const plotH = handle ? Math.max(0, handle.chart.panes()[0]?.getHeight?.() ?? handle.container.clientHeight - handle.chart.timeScale().height()) : 0; // the price pane only (the RSI pane below is not drawn on)
   const armed = tool !== "cursor";
 
   type XY = { x: number; y: number };
@@ -1047,10 +1050,29 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
   }
 
   if (!handle) return null;
-  const btn = "w-7 h-7 shrink-0 flex items-center justify-center rounded text-[#b2b5be] hover:bg-[#2a2e39] hover:text-white";
+  const btn = "w-9 h-9 shrink-0 flex items-center justify-center rounded text-[#b2b5be] hover:bg-[#2a2e39] hover:text-white";
+  const slot = typeof document !== "undefined" ? document.getElementById("chart-draw-slot") : null;
+  const showStyleBar = !!sel || armed;
+  const strip = (
+    <>
+      {quick.length === 0 && <span className="text-[11px] text-[#5d606b] px-2 whitespace-nowrap">☆ star a drawing tool to pin it here</span>}
+      {quick.map((t) => (
+        <button
+          key={"s" + t.id}
+          title={`${t.name}${favs.includes(t.id) ? " ★" : " — most used"}`}
+          onClick={() => pickTool(t.id)}
+          className={"w-8 h-8 shrink-0 flex items-center justify-center rounded text-[#b2b5be] hover:bg-[#2a2e39] hover:text-white " + (tool === t.id ? "!bg-[#2962ff] !text-white" : "")}
+        >
+          <svg width="20" height="20" viewBox="0 0 20 20">
+            {t.icon}
+          </svg>
+        </button>
+      ))}
+    </>
+  );
   return (
     <>
-      <svg ref={svgRef} className="absolute top-0 left-0 z-10" width={plotW} height={plotH} style={{ overflow: "hidden", pointerEvents: "none" }}>
+      <svg ref={svgRef} className="absolute top-0 z-10" style={{ left: TOOLBAR_W, overflow: "hidden", pointerEvents: "none" }} width={plotW} height={plotH}>
         {armed && (
           <rect
             x={0}
@@ -1080,7 +1102,7 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
             }
           }}
           className="absolute z-20 px-1.5 py-0.5 text-[12.5px] rounded outline-none"
-          style={{ left: editPx.x - 4, top: editPx.y - 17, background: "#14171f", color: editItem.color, border: `1px solid ${editItem.color}`, minWidth: 120 }}
+          style={{ left: editPx.x - 4 + TOOLBAR_W, top: editPx.y - 17, background: "#14171f", color: editItem.color, border: `1px solid ${editItem.color}`, minWidth: 120 }}
           defaultValue={editItem.text || ""}
           placeholder="Type a note, Enter to save"
           onKeyDown={(e) => {
@@ -1090,22 +1112,15 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
           onBlur={(e) => commitText(e.target.value)}
         />
       )}
-      <div className="absolute z-20 left-1 top-8 bottom-8 overflow-y-auto grid grid-cols-2 content-start gap-0.5 p-0.5 rounded bg-[#1c2030] border border-[#2a2e39]" style={{ scrollbarWidth: "none" }}>
+
+      {/* TradingView's left banner: one column, full height */}
+      <div className="absolute z-20 left-0 top-0 bottom-0 flex flex-col items-center gap-0.5 py-1.5 overflow-y-auto bg-[#131722] border-r border-[#2a2e39]" style={{ width: TOOLBAR_W, scrollbarWidth: "none" }}>
         <button title="Cursor — select, move and resize drawings (Esc)" onClick={() => pickTool("cursor")} className={btn + (tool === "cursor" ? " !bg-[#2962ff] !text-white" : "")}>
           <svg width="20" height="20" viewBox="0 0 20 20">
             <path d="M5 3l10 6-4.5 1.2L9 15z" fill="currentColor" />
           </svg>
         </button>
-        {quick.length > 0 && <div className="h-px bg-[#2a2e39] my-0.5 col-span-2" />}
-        {quick.map((t) => (
-          <button key={"q" + t.id} title={`${t.name}${favs.includes(t.id) ? " ★ favourite" : " — most used"}`} onClick={() => pickTool(t.id)} className={btn + " relative" + (tool === t.id ? " !bg-[#2962ff] !text-white" : "")}>
-            <svg width="20" height="20" viewBox="0 0 20 20">
-              {t.icon}
-            </svg>
-            {favs.includes(t.id) && <span className="absolute top-0 right-0.5 text-[8px] text-[#ffb300]">★</span>}
-          </button>
-        ))}
-        {quick.length > 0 && <div className="h-px bg-[#2a2e39] my-0.5 col-span-2" />}
+        <div className="w-6 h-px bg-[#2a2e39] my-1" />
         {GROUPS.map((g) => {
           const cur = g.tools.find((t) => t.id === tool);
           const shown = cur ?? g.tools.find((t) => t.id === lastIn[g.id]) ?? g.tools[0];
@@ -1119,65 +1134,28 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
               }}
               className={btn + " relative" + (cur ? " !bg-[#2962ff] !text-white" : "")}
             >
-              <svg width="20" height="20" viewBox="0 0 20 20">
+              <svg width="22" height="22" viewBox="0 0 20 20">
                 {shown.icon}
               </svg>
-              <span className="absolute right-0.5 bottom-0.5 w-0 h-0 border-l-[3px] border-l-transparent border-b-[3px] border-b-current opacity-60" style={{ borderBottomWidth: 3 }} />
+              <span className="absolute right-1 bottom-1 w-0 h-0 border-l-[3px] border-l-transparent border-b-[3px] border-b-current opacity-60" />
             </button>
           );
         })}
-        <div className="h-px bg-[#2a2e39] my-0.5 col-span-2" />
+        <div className="w-6 h-px bg-[#2a2e39] my-1" />
         <button title={magnet ? "Magnet on — points snap to the bar's open/high/low/close" : "Magnet off — click to snap points to OHLC"} onClick={() => setMagnet((m) => !m)} className={btn + (magnet ? " !bg-[#2962ff] !text-white" : "")}>
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6">
             <path d="M5 4v7a5 5 0 0010 0V4M5 7h3M12 7h3" />
           </svg>
         </button>
-        <div className="relative">
-          <button title="Colour (also recolours the selected drawing)" onClick={() => setColorOpen((o) => !o)} className={btn}>
-            <span className="w-4 h-4 rounded-full border border-[#555]" style={{ background: color }} />
-          </button>
-          {colorOpen && (
-            <div className="fixed ml-8 -mt-6 flex gap-1 p-1.5 rounded bg-[#1c2030] border border-[#2a2e39]">
-              {COLORS.map((c) => (
-                <button key={c} onClick={() => pickColor(c)} className="w-5 h-5 rounded-full border" style={{ background: c, borderColor: c === color ? "#fff" : "#444" }} />
-              ))}
-            </div>
-          )}
-        </div>
-        <button title="Line thickness (also changes the selected drawing)" onClick={pickWidth} className={btn}>
-          <svg width="20" height="20" viewBox="0 0 20 20">
-            <rect x="3" y={10 - width / 2} width="14" height={width} fill="currentColor" />
-          </svg>
-        </button>
-        <button title="Line style: solid / dashed / dotted (also changes the selected drawing)" onClick={pickDash} className={btn}>
-          <svg width="20" height="20" viewBox="0 0 20 20">
-            <line x1="3" y1="10" x2="17" y2="10" stroke="currentColor" strokeWidth="2" strokeDasharray={dash === 0 ? undefined : dash === 1 ? "4 3" : "1 3"} />
-          </svg>
-        </button>
-        <button title={stay ? "Stay in drawing mode: on — the tool stays armed after each drawing" : "Stay in drawing mode: off — click to keep the tool armed after each drawing"} onClick={() => setStay((v) => !v)} className={btn + (stay ? " !bg-[#2962ff] !text-white" : "")}>
+        <button title={stay ? "Stay in drawing mode: on" : "Stay in drawing mode: off — click to keep the tool armed after each drawing"} onClick={() => setStay((v) => !v)} className={btn + (stay ? " !bg-[#2962ff] !text-white" : "")}>
           <PinIcon />
         </button>
         <button title={hidden ? "Show all drawings" : "Hide all drawings"} onClick={() => setHidden((v) => !v)} className={btn + (hidden ? " !bg-[#2962ff] !text-white" : "")}>
           <EyeIcon off={hidden} />
         </button>
-        <button title="Duplicate the selected drawing (Ctrl/⌘+D)" disabled={!sel} onClick={clone} className={btn + (sel ? "" : " opacity-30")}>
-          <CopyIcon />
-        </button>
-        <div className="h-px bg-[#2a2e39] my-0.5 col-span-2" />
+        <div className="flex-1" />
         <button title="Undo (Ctrl/⌘+Z)" onClick={undo} className={btn}>
           <UndoIcon />
-        </button>
-        <button
-          title="Delete the selected drawing (Delete key)"
-          disabled={!sel}
-          onClick={() => {
-            if (!sel) return;
-            setAll(itemsRef.current.filter((i) => i.id !== sel), true);
-            setSel(null);
-          }}
-          className={btn + (sel ? "" : " opacity-30")}
-        >
-          <TrashIcon />
         </button>
         <button
           title="Remove every drawing on this stock"
@@ -1190,12 +1168,65 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
           }}
           className={btn + (items.length ? "" : " opacity-30")}
         >
-          <CloseIcon />
+          <TrashIcon />
         </button>
-        {saveErr && <div className="col-span-2 text-[9px] text-[#f23645] text-center leading-tight" title="The last save failed — the drawing is still here but not stored yet">not saved</div>}
+        {saveErr && (
+          <div className="text-[9px] text-[#f23645] text-center leading-tight" title="The last save failed — the drawing is still here but not stored yet">
+            not saved
+          </div>
+        )}
       </div>
+
+      {/* floating style bar, like TradingView's: colour / thickness / line style / duplicate / delete */}
+      {showStyleBar && (
+        <div className="absolute z-30 top-2 left-1/2 -translate-x-1/2 flex items-center gap-0.5 px-1 py-0.5 rounded bg-[#1c2030] border border-[#2a2e39] shadow-lg">
+          <div className="relative">
+            <button title="Colour (also recolours the selected drawing)" onClick={() => setColorOpen((o) => !o)} className="w-8 h-8 flex items-center justify-center rounded hover:bg-[#2a2e39]">
+              <span className="w-4 h-4 rounded-full border border-[#555]" style={{ background: color }} />
+            </button>
+            {colorOpen && (
+              <div className="absolute left-0 top-9 flex gap-1 p-1.5 rounded bg-[#1c2030] border border-[#2a2e39] shadow-lg">
+                {COLORS.map((c) => (
+                  <button key={c} onClick={() => pickColor(c)} className="w-5 h-5 rounded-full border" style={{ background: c, borderColor: c === color ? "#fff" : "#444" }} />
+                ))}
+              </div>
+            )}
+          </div>
+          <button title="Line thickness (also changes the selected drawing)" onClick={pickWidth} className="w-8 h-8 flex items-center justify-center rounded text-[#b2b5be] hover:bg-[#2a2e39]">
+            <svg width="20" height="20" viewBox="0 0 20 20">
+              <rect x="3" y={10 - width / 2} width="14" height={width} fill="currentColor" />
+            </svg>
+          </button>
+          <button title="Line style: solid / dashed / dotted (also changes the selected drawing)" onClick={pickDash} className="w-8 h-8 flex items-center justify-center rounded text-[#b2b5be] hover:bg-[#2a2e39]">
+            <svg width="20" height="20" viewBox="0 0 20 20">
+              <line x1="3" y1="10" x2="17" y2="10" stroke="currentColor" strokeWidth="2" strokeDasharray={dash === 0 ? undefined : dash === 1 ? "4 3" : "1 3"} />
+            </svg>
+          </button>
+          {sel && (
+            <>
+              <div className="w-px h-5 bg-[#2a2e39] mx-0.5" />
+              <button title="Duplicate (Ctrl/⌘+D)" onClick={clone} className="w-8 h-8 flex items-center justify-center rounded text-[#b2b5be] hover:bg-[#2a2e39]">
+                <CopyIcon />
+              </button>
+              <button
+                title="Delete (Delete key)"
+                onClick={() => {
+                  setAll(itemsRef.current.filter((i) => i.id !== sel), true);
+                  setSel(null);
+                }}
+                className="w-8 h-8 flex items-center justify-center rounded text-[#b2b5be] hover:bg-[#2a2e39]"
+              >
+                <TrashIcon />
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {slot && createPortal(strip, slot)}
+
       {fly && (
-        <div className="fixed z-50 min-w-[210px] py-1 rounded bg-[#1c2030] border border-[#2a2e39] shadow-lg" style={{ top: Math.min(fly.top, window.innerHeight - 250), left: fly.left }}>
+        <div className="fixed z-50 min-w-[230px] py-1 rounded bg-[#1c2030] border border-[#2a2e39] shadow-lg" style={{ top: Math.min(fly.top, window.innerHeight - 270), left: fly.left }}>
           <div className="px-3 py-1 text-[10px] uppercase tracking-wide text-[#787b86]">{GROUPS.find((g) => g.id === fly.id)?.title}</div>
           {GROUPS.find((g) => g.id === fly.id)?.tools.map((t) => (
             <button
@@ -1213,12 +1244,12 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
               {uses[t.id] ? <span className="text-[10px] text-[#787b86] tabular-nums">{uses[t.id]}×</span> : null}
               <span
                 role="button"
-                title={favs.includes(t.id) ? "Remove from favourites" : "Add to favourites (kept in the quick row)"}
+                title={favs.includes(t.id) ? "Remove from favourites" : "Add to favourites (pinned in the top bar)"}
                 onClick={(e) => {
                   e.stopPropagation();
                   toggleFav(t.id);
                 }}
-                className={"text-[15px] leading-none " + (favs.includes(t.id) ? "text-[#ffb300]" : "text-[#4c5060] hover:text-[#ffb300]")}
+                className={"text-[15px] leading-none " + (favs.includes(t.id) ? "text-[#d9a23a]" : "text-[#4c5060] hover:text-[#d9a23a]")}
               >
                 {favs.includes(t.id) ? "★" : "☆"}
               </span>

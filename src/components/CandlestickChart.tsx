@@ -4,7 +4,7 @@ import { ChartBar, ChartLevel } from "../lib/api";
 import { BandSeries } from "./BandSeries";
 import { MarkerEvent, MarkersPrimitive } from "./ChartMarkers";
 import { AnchorSpec, computeAvwap } from "../lib/avwap";
-import ChartDrawings, { ChartHandle } from "./ChartDrawings";
+import ChartDrawings, { ChartHandle, TOOLBAR_W } from "./ChartDrawings";
 import { DEFAULT_IND, IndSettings, hexA } from "../lib/indicator";
 
 // 2026-09-27 ("start with the chart") — the app's other charts
@@ -81,6 +81,7 @@ export interface LineVisibility {
   // 2026-09-27 ("chart needs log format") — not really a "line", but
   // lives in the same settings object/panel/localStorage entry as
   // everything else here rather than its own separate piece of state.
+  rsi: boolean; // RSI pane under the price chart
   logScale: boolean;
 }
 export const DEFAULT_LINE_VISIBILITY: LineVisibility = {
@@ -98,6 +99,7 @@ export const DEFAULT_LINE_VISIBILITY: LineVisibility = {
   lvl39: true,
   lvl52: false,
   lvlAth: true,
+  rsi: true,
   logScale: true,
 };
 
@@ -236,6 +238,7 @@ export default function CandlestickChart({
   pickMode = false,
   onPick,
   drawKey,
+  onReady,
   ind = DEFAULT_IND,
   tf = "w",
 }: {
@@ -245,15 +248,19 @@ export default function CandlestickChart({
   anchors?: AnchorSpec[]; // optional anchored VWAPs — none unless the user switches one on
   pickMode?: boolean; // next click on a bar sets an anchor date
   onPick?: (date: string) => void;
+  onReady?: (h: ChartHandle | null) => void; // the live chart, for the page's screenshot button
   ind?: IndSettings; // the user's indicator: colours, marker shapes, on/off per timeframe
   tf?: "d" | "w" | "m";
   drawKey?: string; // stock symbol: switches the drawing tools on and keys the saved drawings
 }) {
   const [handle, setHandle] = useState<ChartHandle | null>(null);
+  useEffect(() => {
+    onReady?.(handle);
+  }, [handle]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickRef = useRef({ pickMode, onPick });
   pickRef.current = { pickMode, onPick };
   const indOn = !ind.hidden && ind.vis[tf];
-  const indKey = JSON.stringify([ind.style, indOn, ind.inputs.extPct]);
+  const indKey = JSON.stringify([ind.style, indOn, ind.inputs.extPct, ind.inputs.rsiThr, ind.inputs.rsiLow]);
   const anchorsKey = JSON.stringify((anchors ?? []).filter((a) => a.enabled && a.date));
   const containerRef = useRef<HTMLDivElement>(null);
   // OHLC readout under the cursor (TradingView's top-left legend); the latest bar when the cursor is off the chart
@@ -378,6 +385,19 @@ export default function CandlestickChart({
         lastValueVisible: false,
       });
       band.setData(bandData);
+    }
+
+    // RSI in its own pane under the price (TradingView's layout): the line, a dashed level at the
+    // indicator's RSI threshold (66) and at its lower level, and the current value on the axis.
+    if (lines.rsi) {
+      const rsiS = chart.addSeries(LineSeries, { color: "#7e57c2", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false }, 1);
+      rsiS.setData(toPoints("rsi14"));
+      for (const lvl of [ind.inputs.rsiThr, ind.inputs.rsiLow]) {
+        rsiS.createPriceLine({ price: lvl, color: "#4c4f5c", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, axisLabelColor: "#2a2e39", axisLabelTextColor: "#a4a4a6", title: "" });
+      }
+      rsiS.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.08 } });
+      const pane = chart.panes()[1];
+      if (pane) pane.setHeight(Math.max(90, Math.round(chart.paneSize(0).height * 0.34)));
     }
 
     // Volume as a low-profile histogram in the bottom ~20% of the pane,
@@ -522,11 +542,11 @@ export default function CandlestickChart({
   const fmt = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const fmtVol = (v: number | null) => (v == null ? "—" : v >= 1e7 ? `${(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `${(v / 1e5).toFixed(2)} L` : v >= 1e3 ? `${(v / 1e3).toFixed(2)} K` : String(v));
   return (
-    <div className="relative w-full h-full" style={pickMode ? { cursor: "crosshair" } : undefined}>
+    <div className="relative w-full h-full" style={{ ...(pickMode ? { cursor: "crosshair" } : {}), paddingLeft: drawKey ? TOOLBAR_W : 0 }}>
       <div ref={containerRef} className="w-full h-full" />
       {drawKey && <ChartDrawings handle={handle} drawKey={drawKey} bars={bars} />}
       {cur && (
-        <div className="absolute top-1 left-2 z-10 pointer-events-none text-[11px] tabular-nums flex flex-wrap gap-x-3" style={{ color: "#a4a4a6" }}>
+        <div className="absolute top-1 z-10 pointer-events-none text-[11px] tabular-nums flex flex-wrap gap-x-3" style={{ color: "#a4a4a6", left: (drawKey ? TOOLBAR_W : 0) + 8 }}>
           <span>
             O <span style={{ color: up ? UP_TEXT : DOWN_TEXT }}>{fmt(cur.open)}</span>
           </span>

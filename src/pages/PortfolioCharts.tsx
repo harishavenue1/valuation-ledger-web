@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useData, useScreeners } from "../App";
 import { api, ApiError, ChartResponse } from "../lib/api";
-import { prefetchDrawings } from "../components/ChartDrawings";
+import { ChartHandle, prefetchDrawings } from "../components/ChartDrawings";
 import { EyeIcon } from "../components/icons";
 import IndicatorSettings from "../components/IndicatorSettings";
 import { IndSettings, loadInd, ribbonLens, saveInd, serverInputs } from "../lib/indicator";
@@ -27,6 +27,7 @@ const LINE_TOGGLES: { key: keyof LineVisibility; label: string }[] = [
   { key: "smLines", label: "SmartMoney Lines (EMA10/EMA20/Trend)" },
   { key: "smChannel", label: "SmartMoney Channel" },
   { key: "volume", label: "Volume" },
+  { key: "rsi", label: "RSI pane" },
   { key: "lvlAth", label: "ATH level" },
   { key: "lvl8", label: "Prior high 2M (8W)" },
   { key: "lvl13", label: "Prior high 3M (13W)" },
@@ -233,6 +234,24 @@ export default function PortfolioCharts() {
   const [linesOpen, setLinesOpen] = useState(false);
   const [ind, setInd] = useState<IndSettings>(() => loadInd());
   const [indOpen, setIndOpen] = useState(false);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const chartHandle = useRef<ChartHandle | null>(null);
+  function snapshot() {
+    const c = chartHandle.current?.chart.takeScreenshot();
+    if (!c) return;
+    c.toBlob((blob) => {
+      if (!blob) return;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${symbol}-${tf.toUpperCase()}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+  }
+  function fullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else cardRef.current?.requestFullscreen?.();
+  }
   const sInputs = serverInputs(ind.inputs);
   const inputsSig = sInputs ? JSON.stringify(sInputs) : "";
   function applyInd(next: IndSettings, nextLines: LineVisibility) {
@@ -412,19 +431,44 @@ export default function PortfolioCharts() {
       </div>
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <div className="flex items-center gap-3 mb-1 shrink-0">
-          <h1 className="text-xl font-semibold">📈 {symbol}</h1>
-          {last && (
-            <>
-              <span className="text-lg font-semibold tabular-nums">₹{fmtNum(last.close, 2)}</span>
-              <Signed v={weekChangePct} digits={2} />
-              <span className="text-[10px] text-slate-400">{tf === "w" ? "this week" : tf === "m" ? "this month" : "today"}</span>
-            </>
-          )}
-          <div className="ml-auto flex items-center gap-2">
-            <div className="flex items-center rounded border border-slate-300 text-xs text-slate-600 overflow-hidden" title="Your Pine indicator: EMAs + Buy + Sell + SmartMoney">
-              <button onClick={() => setIndOpen(true)} className="px-2.5 py-1 hover:bg-slate-100" title="Open the indicator's Inputs / Style / Visibility settings">
-                📊 EMAs+Buy+Sell+SmartMoney
+        {/* a TradingView-style dark card: top bar, left drawing banner, chart, bottom range strip */}
+        <div ref={cardRef} className="flex-1 min-h-0 flex flex-col rounded-lg border border-[#2a2e39] overflow-hidden" style={{ background: "#131722" }}>
+          <div className="shrink-0 flex items-center gap-1 px-2 h-11 border-b border-[#2a2e39] text-[13px] text-[#d1d4dc] relative z-30">
+            <span className="px-2 font-semibold text-white tracking-wide" title="The stock on the chart">
+              {symbol}
+            </span>
+            {last && (
+              <>
+                <span className="tabular-nums">{fmtNum(last.close, 2)}</span>
+                <span className={"tabular-nums text-xs " + ((weekChangePct ?? 0) >= 0 ? "text-[#389d8b]" : "text-[#d9894a]")}>
+                  {weekChangePct == null ? "" : `${weekChangePct >= 0 ? "+" : ""}${weekChangePct.toFixed(2)}%`}
+                </span>
+              </>
+            )}
+            <div className="w-px h-5 bg-[#2a2e39] mx-1.5" />
+            {(
+              [
+                ["d", "D"],
+                ["w", "W"],
+                ["m", "M"],
+              ] as ["d" | "w" | "m", string][]
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                onClick={() => pickTf(k)}
+                className={"w-8 h-8 rounded text-[13px] " + (tf === k ? "bg-[#2a2e39] text-[#5b8def] font-semibold" : "text-[#d1d4dc] hover:bg-[#2a2e39]")}
+                title={k === "d" ? "Daily bars" : k === "w" ? "Weekly bars (signals shown)" : "Monthly bars"}
+              >
+                {label}
+              </button>
+            ))}
+            <div className="w-px h-5 bg-[#2a2e39] mx-1.5" />
+            <div className="flex items-center rounded hover:bg-[#2a2e39]/50" title="Your Pine indicator: EMAs + Buy + Sell + SmartMoney">
+              <button onClick={() => setIndOpen(true)} className="h-8 px-2.5 rounded-l hover:bg-[#2a2e39] flex items-center gap-1.5" title="Open the indicator's Inputs / Style / Visibility settings">
+                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
+                  <path d="M3 17V9M8 17V4M13 17v-6M18 17V7" />
+                </svg>
+                Indicators
               </button>
               <button
                 onClick={() => {
@@ -432,29 +476,33 @@ export default function PortfolioCharts() {
                   setInd(next);
                   saveInd(next);
                 }}
-                className="px-2 py-1 border-l border-slate-300 hover:bg-slate-100 flex items-center"
-                title={ind.hidden ? "Show the indicator" : "Hide the indicator (candles and volume stay)"}
+                className="h-8 w-8 rounded-r hover:bg-[#2a2e39] flex items-center justify-center"
+                title={ind.hidden ? "Show EMAs+Buy+Sell+SmartMoney" : "Hide EMAs+Buy+Sell+SmartMoney (candles and volume stay)"}
               >
                 <EyeIcon off={ind.hidden} size={16} />
               </button>
             </div>
+            <div className="w-px h-5 bg-[#2a2e39] mx-1.5" />
+            <div id="chart-draw-slot" className="flex items-center gap-0.5 min-w-0 overflow-x-auto" style={{ scrollbarWidth: "none" }} />
+            <div className="ml-auto flex items-center gap-0.5 shrink-0">
             <div className="relative">
               <button
                 onClick={() => setLinesOpen((v) => !v)}
-                className="text-xs px-2.5 py-1 rounded border border-slate-300 text-slate-600 hover:border-slate-400"
+                className="h-8 px-2.5 rounded text-[13px] text-[#d1d4dc] hover:bg-[#2a2e39] flex items-center gap-1.5"
               >
-                ⚙️ Chart Settings {linesOpen ? "▲" : "▼"}
+                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="10" cy="10" r="2.6" /><path d="M10 2.5v2.2M10 15.3v2.2M2.5 10h2.2M15.3 10h2.2M4.7 4.7l1.6 1.6M13.7 13.7l1.6 1.6M4.7 15.3l1.6-1.6M13.7 6.3l1.6-1.6" /></svg>
+                Settings
               </button>
               {linesOpen && (
-                <div className="absolute right-0 top-full mt-1 z-20 w-72 p-2 border border-slate-200 rounded-lg bg-white shadow-lg">
+                <div className="absolute right-0 top-full mt-1 z-40 w-72 p-2 border border-[#2a2e39] rounded-lg bg-[#1c2030] text-[#d1d4dc] shadow-lg">
                   {LINE_TOGGLES.map((t) => (
-                    <label key={t.key} className="flex items-center gap-2 text-xs py-1 px-1 cursor-pointer hover:bg-slate-50 rounded">
+                    <label key={t.key} className="flex items-center gap-2 text-xs py-1 px-1 cursor-pointer hover:bg-[#2a2e39] rounded">
                       <input type="checkbox" checked={lineVisibility[t.key]} onChange={() => toggleLine(t.key)} />
                       {t.label}
                     </label>
                   ))}
-                  <div className="mt-2 pt-2 border-t border-slate-200">
-                    <div className="text-[11px] font-semibold text-slate-500 px-1 mb-1" title="Average price paid by everyone who bought since the anchor day, with standard-deviation bands. Off until you switch one on.">
+                  <div className="mt-2 pt-2 border-t border-[#2a2e39]">
+                    <div className="text-[11px] font-semibold text-[#8a8f99] px-1 mb-1" title="Average price paid by everyone who bought since the anchor day, with standard-deviation bands. Off until you switch one on.">
                       Anchored VWAP (optional)
                     </div>
                     {anchors.map((a, i) => (
@@ -465,19 +513,19 @@ export default function PortfolioCharts() {
                           type="date"
                           value={a.date}
                           onChange={(e) => updateAnchor(i, { date: e.target.value, enabled: !!e.target.value })}
-                          className="border border-slate-300 rounded px-1 py-0.5 text-[11px] w-28"
+                          className="border border-[#363a45] bg-[#131722] rounded px-1 py-0.5 text-[11px] w-28"
                         />
                         <button
                           onClick={() => {
                             setPickIdx(i);
                             setLinesOpen(false);
                           }}
-                          className="px-1.5 py-0.5 rounded border border-slate-300 hover:border-slate-400"
+                          className="px-1.5 py-0.5 rounded border border-[#363a45] hover:bg-[#2a2e39]"
                           title="Click a bar on the chart to anchor here"
                         >
                           📍
                         </button>
-                        <select value={a.bands} onChange={(e) => updateAnchor(i, { bands: parseInt(e.target.value, 10) })} className="border border-slate-300 rounded px-0.5 py-0.5 text-[11px]" title="Standard-deviation bands each side">
+                        <select value={a.bands} onChange={(e) => updateAnchor(i, { bands: parseInt(e.target.value, 10) })} className="border border-[#363a45] bg-[#131722] rounded px-0.5 py-0.5 text-[11px]" title="Standard-deviation bands each side">
                           {[0, 1, 2, 3].map((n) => (
                             <option key={n} value={n}>
                               ±{n}σ
@@ -490,44 +538,21 @@ export default function PortfolioCharts() {
                 </div>
               )}
             </div>
-            <div className="flex gap-1">
-              {(
-                [
-                  ["d", "D"],
-                  ["w", "W"],
-                  ["m", "M"],
-                ] as ["d" | "w" | "m", string][]
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  onClick={() => pickTf(k)}
-                  className={`text-xs px-2.5 py-1 rounded border ${
-                    tf === k ? "bg-indigo-600 text-white border-indigo-600" : "border-slate-300 text-slate-600 hover:border-slate-400"
-                  }`}
-                  title={k === "d" ? "Daily bars" : k === "w" ? "Weekly bars (signals shown)" : "Monthly bars"}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="flex gap-1">
-              {RANGES.map((r) => (
-                <button
-                  key={r.key}
-                  onClick={() => setRange(r.key)}
-                  className={`text-xs px-2.5 py-1 rounded border ${
-                    range === r.key ? "bg-indigo-600 text-white border-indigo-600" : "border-slate-300 text-slate-600 hover:border-slate-400"
-                  }`}
-                >
-                  {r.label}
-                </button>
-              ))}
+              <button onClick={snapshot} className="h-8 w-8 rounded hover:bg-[#2a2e39] flex items-center justify-center" title="Save the chart as an image (candles and indicator; drawings are not included)">
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+                  <path d="M3 6h3l1.5-2h5L14 6h3v10H3zM10 13.5a2.6 2.6 0 100-5.2 2.6 2.6 0 000 5.2z" />
+                </svg>
+              </button>
+              <button onClick={fullscreen} className="h-8 w-8 rounded hover:bg-[#2a2e39] flex items-center justify-center" title="Full screen">
+                <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                  <path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" />
+                </svg>
+              </button>
             </div>
           </div>
-        </div>
 
         {last && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 mb-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#8a8f99] px-3 py-1 shrink-0">
             <span>
               <span className="inline-block w-2 h-2 rounded-full mr-1" style={{ background: "#d4aa00" }} />
               EMA1 ({rib[0]}{sfx}) {fmtNum(last.ema1, 2)}
@@ -570,37 +595,50 @@ export default function PortfolioCharts() {
                 </span>
               );
             })}
-            <span className="ml-auto text-slate-400">{tf === "w" ? "week of" : tf === "m" ? "month of" : "bar"} {last.date}</span>
+            <span className="ml-auto text-[#5d606b]">{tf === "w" ? "week of" : tf === "m" ? "month of" : "bar"} {last.date}</span>
           </div>
         )}
 
         {pickIdx != null && (
-          <div className="text-xs px-3 py-1.5 mb-2 rounded border border-indigo-300 bg-indigo-50 text-indigo-700 shrink-0">
+          <div className="text-xs px-3 py-1.5 mx-2 mb-1 rounded border border-indigo-300 bg-indigo-50 text-indigo-700 shrink-0">
             Click a bar on the chart to anchor VWAP {pickIdx + 1} there — <button onClick={() => setPickIdx(null)} className="underline">cancel</button> (or press Esc)
           </div>
         )}
-        {loading && <div className="text-sm text-slate-400 text-center py-16 shrink-0">Loading {symbol}…</div>}
-        {!loading && error && <div className="text-sm text-red-600 text-center py-16 border border-red-200 rounded-lg bg-red-50 shrink-0">{error}</div>}
-        {!loading && !error && bars.length === 0 && <div className="text-sm text-slate-500 text-center py-16 border border-slate-200 rounded-lg shrink-0">No chart data for {symbol}.</div>}
-        {!loading && !error && bars.length > 0 && (
-          <div className="flex-1 min-h-0 border border-slate-700 rounded-lg p-2" style={{ background: "#14171f" }}>
-            <CandlestickChart
-              bars={bars}
-              lines={lineVisibility}
-              levels={data?.levels}
-              anchors={anchors}
-              drawKey={symbol}
-              ind={ind}
-              tf={tf}
-              pickMode={pickIdx != null}
-              onPick={(d) => {
-                if (pickIdx == null) return;
-                updateAnchor(pickIdx, { date: d, enabled: true });
-                setPickIdx(null);
-              }}
-            />
+          {loading && <div className="text-sm text-[#787b86] text-center py-16 shrink-0">Loading {symbol}…</div>}
+          {!loading && error && <div className="text-sm text-[#d9894a] text-center py-16 shrink-0">{error}</div>}
+          {!loading && !error && bars.length === 0 && <div className="text-sm text-[#787b86] text-center py-16 shrink-0">No chart data for {symbol}.</div>}
+          {!loading && !error && bars.length > 0 && (
+            <div className="flex-1 min-h-0">
+              <CandlestickChart
+                bars={bars}
+                lines={lineVisibility}
+                levels={data?.levels}
+                anchors={anchors}
+                drawKey={symbol}
+                onReady={(h) => (chartHandle.current = h)}
+                ind={ind}
+                tf={tf}
+                pickMode={pickIdx != null}
+                onPick={(d) => {
+                  if (pickIdx == null) return;
+                  updateAnchor(pickIdx, { date: d, enabled: true });
+                  setPickIdx(null);
+                }}
+              />
+            </div>
+          )}
+
+          <div className="shrink-0 flex items-center gap-0.5 px-2 h-9 border-t border-[#2a2e39] text-[12px]">
+            {RANGES.map((r) => (
+              <button key={r.key} onClick={() => setRange(r.key)} className={"px-2 h-7 rounded " + (range === r.key ? "text-[#5b8def] bg-[#2a2e39]" : "text-[#b2b5be] hover:bg-[#2a2e39]")}>
+                {r.label}
+              </button>
+            ))}
+            <span className="ml-auto text-[#5d606b]">
+              {tf === "w" ? "week of" : tf === "m" ? "month of" : "bar"} {last?.date}
+            </span>
           </div>
-        )}
+        </div>
 
         {/* 2026-09-27 ("expand the chart to full screen to utilize free
             space") — collapsed into the same MethodologyNote pattern
