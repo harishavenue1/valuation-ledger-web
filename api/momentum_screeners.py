@@ -4072,10 +4072,25 @@ def _run_chartist_rs(symbols, name_map, sector_map):
         members.sort(key=lambda x: (-(x.get("rs_3m") or 0), -(x.get("pct_3m") or 0)))
         for i, m in enumerate(members, 1):
             theme[m["symbol"]] = (len(members), i)
+    # Relative Strength against the Nifty 500 over 16 / 33 / 52 weeks (bharatTrader's indicator: (stock / stock[L]) / (bench / bench[L]) - 1), for the Buy Trigger page
+    bench = {}
+    try:
+        bw = _chart_fetch_weekly_bars(RS_BENCHMARK_TICKER, "1wk")
+        bc = [r[4] for r in _chart_normalise_yahoo(bw)] if bw else []
+        for L, k in ((16, "16w"), (33, "33w"), (52, "52w")):
+            if len(bc) > L and bc[-1 - L]:
+                bench[k] = round((bc[-1] / bc[-1 - L] - 1) * 100, 2)
+    except Exception:
+        bench = {}
     rows = []
     for r in all_rows:
         n_i = theme.get(r["symbol"])
-        rows.append({**r, "sector": sector_map.get(r["symbol"], r.get("sector", "")), **({"theme_n": n_i[0], "theme_rank": n_i[1]} if n_i else {})})
+        rs_x = {}
+        for k, bv in bench.items():
+            sv = r.get(f"w_pct_{k}")
+            if sv is not None:
+                rs_x[f"rs_{k}"] = round(((1 + sv / 100) / (1 + bv / 100) - 1) * 100, 1)
+        rows.append({**r, **rs_x, "sector": sector_map.get(r["symbol"], r.get("sector", "")), **({"theme_n": n_i[0], "theme_rank": n_i[1]} if n_i else {})})
     for x in rows:
         if x["symbol"] in mine:
             x["mine"] = sorted(mine[x["symbol"]])
@@ -4092,7 +4107,7 @@ def _run_chartist_rs(symbols, name_map, sector_map):
     except Exception:
         pass
     return {"label": "Chartist_RS_Scanner", "push_rows": rows, "scanned": len(rows), "skipped": 0, "as_of": as_of,
-            "extra": {"funnel": funnel, "health": health or {}, "session": as_of}}, None
+            "extra": {"funnel": funnel, "health": health or {}, "session": as_of, "bench": bench}}, None
 
 
 def _run_fno_flow(symbols, name_map, sector_map):
@@ -6202,10 +6217,11 @@ CHART_IND_DEFAULTS = {
     "bbLen": 55, "bbSd": 3.7, "trailLen": 34,
     "d1": 21, "d2": 51, "d3": 222, "w1": 12, "w2": 21, "w3": 33, "m1": 12, "m2": 24, "m3": 36,
     "rsiLen": 14, "rsiThr": 66, "sm1": 10, "sm2": 20, "smSma": 40, "smMult": 0.618, "smAny": 0,
+    "rsA": 16, "rsB": 52,  # Relative Strength vs the Nifty 500: the two look-back periods, in weeks
 }
 CHART_IND_LIMITS = {  # (min, max) per input
     "bbLen": (5, 300), "bbSd": (0.5, 10), "trailLen": (2, 300), "rsiLen": (2, 100), "rsiThr": (1, 99),
-    "sm1": (2, 200), "sm2": (2, 200), "smSma": (5, 300), "smMult": (0.1, 5), "smAny": (0, 1),
+    "sm1": (2, 200), "sm2": (2, 200), "smSma": (5, 300), "smMult": (0.1, 5), "smAny": (0, 1), "rsA": (1, 260), "rsB": (1, 260),
     **{k: (2, 600) for k in ("d1", "d2", "d3", "w1", "w2", "w3", "m1", "m2", "m3")},
 }
 
@@ -6340,6 +6356,44 @@ def _chart_to_monthly(rows):
     return [(int((datetime(d.year, d.month, d.day) - datetime(1970, 1, 1)).total_seconds()), *months[d]) for d in sorted(months)]
 
 
+def _chart_bench_closes(tf):
+    """Nifty 500 closes keyed on the same bar dates as the stock's bars for this timeframe: ([epoch], [close]) oldest first, or None."""
+    rows = _chart_fetch_weekly_bars(RS_BENCHMARK_TICKER, "1d" if tf == "d" else "1wk")
+    if not rows:
+        return None
+    if tf == "d":
+        out = {}
+        for t, o, h, l, c, v in rows:
+            d = datetime.utcfromtimestamp(t).date()
+            out[d] = c
+        pts = [(int((datetime(d.year, d.month, d.day) - datetime(1970, 1, 1)).total_seconds()), out[d]) for d in sorted(out)]
+    else:
+        wk = _chart_normalise_yahoo(rows)
+        if tf == "m":
+            wk = _chart_to_monthly(wk)
+        pts = [(r[0], r[4]) for r in wk]
+    return ([p[0] for p in pts], [p[1] for p in pts]) if pts else None
+
+
+def _chart_rs_series(times, closes, bench, weeks, tf):
+    """The Relative Strength indicator (bharatTrader): (stock / stock[L]) / (bench / bench[L]) - 1, L = the period in bars of this timeframe."""
+    import bisect
+
+    if not bench:
+        return [None] * len(closes)
+    bt, bc = bench
+    L = max(1, int(round(weeks * {"d": 5, "w": 1, "m": 1 / 4.33}[tf])))
+    b = []
+    for t in times:
+        k = bisect.bisect_right(bt, t) - 1  # the latest benchmark bar on or before this one
+        b.append(bc[k] if k >= 0 else None)
+    out = [None] * len(closes)
+    for i in range(L, len(closes)):
+        if b[i] and b[i - L] and closes[i - L]:
+            out[i] = round((closes[i] / closes[i - L]) / (b[i] / b[i - L]) - 1, 4)
+    return out
+
+
 def _chart_merge_store(symbol, rows, tf="w"):
     """Weekly rows = NSE-store weeks (official closes) where the store has them,
     Yahoo only for the older weeks the store doesn't reach, rescaled so the seam
@@ -6412,6 +6466,9 @@ def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
     slow_ema = _chart_ema(ohlc4, rib[2])  # ema3 in the Pine script (222D / 33W / 36M)
     rsi_series = _val_rsi_series(pd.Series(closes), int(ind["rsiLen"]))
     rsi = [round(float(v), 2) if pd.notna(v) else None for v in rsi_series]
+    bench = _chart_bench_closes(tf)
+    rs_a = _chart_rs_series([r[0] for r in rows], closes, bench, ind["rsA"], tf)
+    rs_b = _chart_rs_series([r[0] for r in rows], closes, bench, ind["rsB"], tf)
 
     # Guard on slow_ema (33W, the longest warmup of the three ribbon
     # lengths) — once it's non-None, ema1/ema2 (shorter periods,
@@ -6491,6 +6548,8 @@ def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
             "ema2": round(ema2[i], 2) if ema2[i] is not None else None,
             "slow_ema": round(slow_ema[i], 2) if slow_ema[i] is not None else None,
             "rsi14": rsi[i],
+            "rs_a": rs_a[i],
+            "rs_b": rs_b[i],
             "qb_upper": qb_upper[i],
             "qb_trail": round(qb_trail[i], 2) if qb_trail[i] is not None else None,
             "qb_buy": qb_buy[i],

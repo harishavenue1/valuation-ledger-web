@@ -15,6 +15,8 @@ export interface IndInputs {
   rsiLow: number; // the RSI pane's lower dashed level
   sm1: number; sm2: number; smSma: number; smMult: number; // SmartMoney
   smAny: boolean; // show SmartMoney shapes on any timeframe
+  rsA: number; // Relative Strength vs Nifty 500: look-back periods in weeks (scaled to the chart's timeframe)
+  rsB: number;
 }
 
 export const DEFAULT_INPUTS: IndInputs = {
@@ -22,6 +24,7 @@ export const DEFAULT_INPUTS: IndInputs = {
   d1: 21, d2: 51, d3: 222, w1: 12, w2: 21, w3: 33, m1: 12, m2: 24, m3: 36,
   rsiLen: 14, rsiThr: 66, extPct: 50, rsiLow: 42.5,
   sm1: 10, sm2: 20, smSma: 40, smMult: 0.618, smAny: false,
+  rsA: 16, rsB: 52,
 };
 
 export type Shape = "triUp" | "triDown" | "cross" | "circle" | "diamond";

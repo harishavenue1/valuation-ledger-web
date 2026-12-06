@@ -78,6 +78,8 @@ export interface ChartBar {
   ema2: number | null; // 21W EMA, OHLC4
   slow_ema: number | null; // 33W EMA, OHLC4 — myLTIS's own slow/exit line
   rsi14: number | null; // weekly RSI(14) on Close
+  rs_a?: number | null; // Relative Strength vs Nifty 500, first period (default 16 weeks)
+  rs_b?: number | null; // second period (default 52 weeks)
   qb_upper: number | null; // quantBollinger upper band (55W SMA + 3.7 stdev)
   qb_trail: number | null; // quantBollinger 34W EMA trail-stop
   qb_buy: boolean; // weekly close crossed above qb_upper

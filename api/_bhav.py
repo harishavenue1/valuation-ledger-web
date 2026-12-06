@@ -1110,7 +1110,7 @@ def compute_technicals(df, names, ath_extra=None):
     wk["e33"] = wg["o4"].transform(lambda s: s.ewm(span=33, adjust=False).mean())
     wk["n"] = wg.cumcount() + 1
     wk["rsi_w"] = _wilder_rsi(wk, "c")
-    for k in (1, 4, 13, 26, 52):
+    for k in (1, 4, 13, 16, 26, 33, 52):
         wk[f"c{k}"] = wg["c"].shift(k)
     wlast = wk.groupby("symbol", sort=False).tail(1).set_index("symbol")
     wk_sym = {k: v for k, v in wk.groupby("symbol", sort=False)[["wk", "h", "l", "c", "rsi_w"]]}
@@ -1165,6 +1165,9 @@ def compute_technicals(df, names, ath_extra=None):
             "w_pct_1m": pct(c, w["c4"]) if w is not None else None,
             "w_pct_3m": pct(c, w["c13"]) if w is not None else None,
             "w_pct_6m": pct(c, w["c26"]) if w is not None else None,
+            "w_pct_16w": pct(c, w["c16"]) if w is not None else None,  # the Relative Strength (Buy Trigger) look-backs: 16, 33 and 52 weeks
+            "w_pct_33w": pct(c, w["c33"]) if w is not None else None,
+            "w_pct_52w": pct(c, w["c52"]) if w is not None else None,
             "rsi_d": round(float(r["rsi_d"]), 1) if r["rsi_d"] == r["rsi_d"] else None,
             "rsi_w": round(float(w["rsi_w"]), 1) if w is not None and w["rsi_w"] == w["rsi_w"] else None,
             "pct_20d_ema": pct(c, r["e20"]) if r["n"] >= 20 else None,
@@ -2616,7 +2619,7 @@ def chartist_all(symbols, sector_map=None, budget_s=100, extra=None):
         ath_px = round(r["price"] / (1 + r["pct_from_ath"] / 100), 2) if r.get("pct_from_ath") is not None else None
         base = {
             "symbol": sym, "name": r.get("name") or sym, "sector": (sector_map or {}).get(sym, ""), "price": r["price"], "change_pct": r.get("change_pct"),
-            "w_pct_1w": r.get("w_pct_1w"), "w_pct_1m": r.get("w_pct_1m"), "pct_3m": r.get("w_pct_3m"), "pct_from_52w_high": r.get("pct_from_52w_high"),
+            "w_pct_1w": r.get("w_pct_1w"), "w_pct_1m": r.get("w_pct_1m"), "pct_3m": r.get("w_pct_3m"), "w_pct_16w": r.get("w_pct_16w"), "w_pct_33w": r.get("w_pct_33w"), "w_pct_52w": r.get("w_pct_52w"), "pct_from_52w_high": r.get("pct_from_52w_high"),
             "pct_from_ath": r.get("pct_from_ath"), "ath_price": ath_px, "rs_3m": _rs, "rs_4w_ago": _ago, "rs_chg_4w": (_rs - _ago) if (_rs is not None and _ago is not None) else None,
             "rs_rating": _rs_percentile(sorted_comp, comp.get(sym), CHARTIST["min_universe"]),
             "market_cap_cr": r.get("market_cap_cr"), "turnover_30d_cr": r.get("turnover_cr"), "as_of": r.get("as_of"), "in750": sym in uni,

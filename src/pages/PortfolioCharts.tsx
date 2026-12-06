@@ -32,6 +32,7 @@ const LINE_TOGGLES: { key: keyof LineVisibility; label: string }[] = [
   { key: "smChannel", label: "SmartMoney Channel" },
   { key: "volume", label: "Volume" },
   { key: "rsi", label: "RSI pane" },
+  { key: "rs", label: "Relative Strength panes (vs Nifty 500)" },
   { key: "avgBuy", label: "My average buy price" },
   { key: "tradeMarks", label: "My buys & sells (ledger)" },
   { key: "lvlAth", label: "ATH level" },
@@ -697,6 +698,18 @@ export default function PortfolioCharts() {
               <span className="inline-block w-2 h-2 rounded-full bg-violet-600 mr-1" />
               RSI14 {fmtNum(last.rsi14, 1)}
             </span>
+            {lineVisibility.rs !== false && (
+              <>
+                <span>
+                  <span className="inline-block w-2 h-2 rounded-full bg-teal-600 mr-1" />
+                  RS {ind.inputs.rsA}W vs N500 {fmtNum((last as any).rs_a, 2)}
+                </span>
+                <span>
+                  <span className="inline-block w-2 h-2 rounded-full bg-teal-600 mr-1" />
+                  RS {ind.inputs.rsB}W vs N500 {fmtNum((last as any).rs_b, 2)}
+                </span>
+              </>
+            )}
             {visibleLevels(data?.levels, lineVisibility).map((lv) => (
               <span key={lv.key} title={`highest weekly high on ${lv.date}`}>
                 <span className="inline-block w-2 h-0.5 mr-1 align-middle" style={{ background: LEVEL_COLORS[lv.key] }} />

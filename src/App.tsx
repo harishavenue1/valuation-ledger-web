@@ -6,6 +6,7 @@ import Login from "./pages/Login";
 import Summary from "./pages/Summary";
 const Detail = lazy(() => import("./pages/Detail"));
 const ChartistScanner = lazy(() => import("./pages/ChartistScanner"));
+const BuyTrigger = lazy(() => import("./pages/BuyTrigger"));
 const Ratios = lazy(() => import("./pages/Ratios"));
 const SharpeMomentum = lazy(() => import("./pages/SharpeMomentum"));
 const TechMomentum = lazy(() => import("./pages/TechMomentum"));
@@ -193,6 +194,9 @@ export default function App() {
               <NavLink to="/chartist-rs-scanner" className={({ isActive }) => navClass(isActive)}>
                 📊 Technical
               </NavLink>
+              <NavLink to="/buy-trigger" className={({ isActive }) => navClass(isActive)}>
+                🔔 Buy Trigger
+              </NavLink>
               <NavLink to="/guidance-valuation" className={({ isActive }) => navClass(isActive)}>
                 🎯 Guidance Value
               </NavLink>
@@ -239,6 +243,7 @@ export default function App() {
             <Route path="/company/:ticker" element={<Detail />} />
             <Route path="/momentum-screeners" element={<Navigate to="/chartist-rs-scanner" replace />} />
             <Route path="/chartist-rs-scanner" element={<ChartistScanner />} />
+            <Route path="/buy-trigger" element={<BuyTrigger />} />
             <Route path="/ratios" element={<Ratios />} />
             <Route path="/sharpe-momentum" element={<SharpeMomentum />} />
             <Route path="/tech-momentum" element={<TechMomentum />} />

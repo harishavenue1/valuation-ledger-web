@@ -83,6 +83,7 @@ export interface LineVisibility {
   // lives in the same settings object/panel/localStorage entry as
   // everything else here rather than its own separate piece of state.
   rsi: boolean; // RSI pane under the price chart
+  rs: boolean; // the two Relative Strength (vs Nifty 500) panes
   avgBuy: boolean; // a line at your average buy price (held stocks)
   tradeMarks: boolean; // your buys and sells from the ledger, pinned to their bar
   logScale: boolean;
@@ -103,6 +104,7 @@ export const DEFAULT_LINE_VISIBILITY: LineVisibility = {
   lvl52: false,
   lvlAth: true,
   rsi: true,
+  rs: true,
   avgBuy: true,
   tradeMarks: true,
   logScale: true,
@@ -400,15 +402,39 @@ export default function CandlestickChart({
 
     // RSI in its own pane under the price (TradingView's layout): the line, a dashed level at the
     // indicator's RSI threshold (66) and at its lower level, and the current value on the axis.
+    const fullH = chart.paneSize(0).height; // before any sub-pane exists: the whole plot height
+    let subPanes = 0;
     if (lines.rsi) {
+      subPanes++;
       const rsiS = chart.addSeries(LineSeries, { color: "#7e57c2", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false }, 1);
       rsiS.setData(toPoints("rsi14"));
       for (const lvl of [ind.inputs.rsiThr, ind.inputs.rsiLow]) {
         rsiS.createPriceLine({ price: lvl, color: "#4c4f5c", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, axisLabelColor: "#2a2e39", axisLabelTextColor: "#a4a4a6", title: "" });
       }
       rsiS.priceScale().applyOptions({ scaleMargins: { top: 0.08, bottom: 0.08 } });
-      const pane = chart.panes()[1];
-      if (pane) pane.setHeight(Math.max(64, Math.min(110, Math.round(chart.paneSize(0).height * 0.18))));
+    }
+
+    // Relative Strength vs the Nifty 500 (bharatTrader's indicator), twice: two look-back periods in weeks, each in its own pane
+    // under the RSI. The line is green above zero and red below (the script's "toggle colour on crossovers"), with a zero line.
+    if (lines.rs !== false) {
+      let paneIdx = lines.rsi ? 2 : 1;
+      for (const key of ["rs_a", "rs_b"] as const) {
+        const pts = bars.filter((b) => b[key] != null).map((b) => ({ time: toUnixSeconds(b.date), value: b[key] as number, color: (b[key] as number) > 0 ? "#3f9a6e" : "#c25560" }));
+        if (!pts.length) continue;
+        const rsS = chart.addSeries(LineSeries, { color: "#3f9a6e", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, priceFormat: { type: "price", precision: 2, minMove: 0.01 } }, paneIdx);
+        rsS.setData(pts);
+        rsS.createPriceLine({ price: 0, color: "#7a3b3b", lineWidth: 1, lineStyle: 0, axisLabelVisible: false, title: "" });
+        rsS.priceScale().applyOptions({ scaleMargins: { top: 0.12, bottom: 0.12 } });
+        paneIdx++;
+        subPanes++;
+      }
+    }
+    if (subPanes > 0) {
+      // every sub-pane the same modest height, the price pane keeps the rest
+      const sub = Math.max(56, Math.min(96, Math.round(fullH * (subPanes === 1 ? 0.18 : 0.13))));
+      const ps = chart.panes();
+      for (let i = 1; i <= subPanes; i++) ps[i]?.setHeight(sub);
+      ps[0]?.setHeight(Math.max(120, fullH - sub * subPanes));
     }
 
     // Volume as a low-profile histogram in the bottom ~20% of the pane,
