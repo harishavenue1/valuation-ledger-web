@@ -177,8 +177,8 @@ const COMMON_LAYOUT = {
   // date label as "Mon 01 Jun '26". Colours sampled from the screenshot.
   crosshair: {
     mode: CrosshairMode.Normal,
-    vertLine: { color: "#919191", width: 1 as const, style: LineStyle.Solid, labelBackgroundColor: "#2f333c", labelVisible: true },
-    horzLine: { color: "#919191", width: 1 as const, style: LineStyle.Solid, labelBackgroundColor: "#2f333c", labelVisible: true },
+    vertLine: { color: "rgba(145, 145, 145, 0.36)", width: 1 as const, style: LineStyle.Solid, labelBackgroundColor: "#2f333c", labelVisible: true },
+    horzLine: { color: "rgba(145, 145, 145, 0.36)", width: 1 as const, style: LineStyle.Solid, labelBackgroundColor: "#2f333c", labelVisible: true },
   },
   localization: { timeFormatter: (t: Time) => formatCrosshairDate(t) },
 };
