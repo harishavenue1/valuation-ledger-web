@@ -134,7 +134,11 @@ function TradeLog({ rows, dates, actual, setActual, label, check }: { rows: Row[
             </button>
             {o && (
               <div className="overflow-x-auto">
-                <table className="w-full text-xs min-w-[56rem]">
+                <table className="w-full table-fixed text-xs min-w-[76rem]">
+                  {/* fixed widths, so the columns line up from one date's table to the next */}
+                  <colgroup>
+                    {["9rem", "6rem", "", "5rem", "6.5rem", "6.5rem", "8rem", "6rem", "8rem", "7.5rem"].map((w, i) => <col key={i} style={w ? { width: w } : undefined} />)}
+                  </colgroup>
                   <thead className="text-slate-500"><tr>
                     <th className="text-left font-semibold p-2">Symbol</th><th className="text-left font-semibold p-2">Type</th><th className="text-left font-semibold p-2">Reason</th>
                     {["Qty", "Raw Price", "Adj. Price", "Gross", "Charges", "Net", "P&L"].map((h) => <th key={h} className="text-right font-semibold p-2">{h}</th>)}
