@@ -98,6 +98,8 @@ export default function PortfolioCharts() {
     pct_from_52w_high: number | null;
     avg_price?: number | null; // portfolio only: the buy average
     pnl_pct?: number | null; // portfolio only: gain/loss on that average
+    name?: string; // company name, for the search box
+    sector?: string; // sector / industry, for the filter
   }
   type Src = "portfolio" | "technical" | "momentum" | "techmom";
   const SOURCES: [Src, string, string][] = [["portfolio", "My Portfolio", "Alloc"], ["technical", "Technical", "RS 3M"], ["momentum", "Momentum", "Mom #"], ["techmom", "Tech + Mom", "Mix #"]];
@@ -130,7 +132,7 @@ export default function PortfolioCharts() {
     for (const r of rows) {
       if (!r.symbol || seen.has(r.symbol)) continue;
       seen.add(r.symbol);
-      out.push({ symbol: r.symbol, metric: r.pct_of_portfolio ?? 0, day_change_pct: r.day_change_pct ?? null, pct_from_ath: r.pct_from_ath ?? null, pct_from_52w_high: r.pct_from_52w_high ?? null, avg_price: r.avg_price ?? null, pnl_pct: r.pnl_pct ?? null });
+      out.push({ symbol: r.symbol, metric: r.pct_of_portfolio ?? 0, day_change_pct: r.day_change_pct ?? null, pct_from_ath: r.pct_from_ath ?? null, pct_from_52w_high: r.pct_from_52w_high ?? null, avg_price: r.avg_price ?? null, pnl_pct: r.pnl_pct ?? null, name: r.name ?? "", sector: r.sector ?? "" });
     }
     out.sort((a, b) => (b.metric ?? 0) - (a.metric ?? 0));
     return out;
@@ -139,7 +141,7 @@ export default function PortfolioCharts() {
   const owned = useMemo(() => new Set(pfHoldings.map((h) => h.symbol)), [pfHoldings]);
   const techMomRows = useMemo(() => buildTechMom(bundle.momentum_screeners.sharpeMomentum, bundle.momentum_screeners.chartistRs, owned), [bundle.momentum_screeners.sharpeMomentum, bundle.momentum_screeners.chartistRs, owned]);
   const lists = useMemo<Record<Src, Holding[]>>(() => {
-    const h = (r: any, metric: number | null): Holding => ({ symbol: r.symbol, metric, day_change_pct: r.change_pct ?? null, pct_from_ath: r.pct_from_ath ?? r.from_ath ?? null, pct_from_52w_high: r.pct_from_52w_high ?? null });
+    const h = (r: any, metric: number | null): Holding => ({ symbol: r.symbol, metric, day_change_pct: r.change_pct ?? null, pct_from_ath: r.pct_from_ath ?? r.from_ath ?? null, pct_from_52w_high: r.pct_from_52w_high ?? null, name: r.name ?? "", sector: r.sector ?? r.industry ?? "" });
     const techRows = ((bundle.momentum_screeners.chartistRs?.rows ?? []) as any[]).filter((r) => r.in750 !== false && r.rs_3m != null)
       .filter((r) => (techView === "rs80" ? r.rs_3m >= 80 : techView === "setups" ? ["Breakout", "Ready", "In base"].includes(r.status) : true))
       .sort((a, b) => b.rs_3m - a.rs_3m);
@@ -150,7 +152,17 @@ export default function PortfolioCharts() {
       techmom: [...techMomRows].sort((a, b) => a.mix_rank - b.mix_rank).map((r) => h(r, r.mix_rank)),
     };
   }, [pfHoldings, techMomRows, techView, bundle.momentum_screeners.chartistRs]);
-  const holdings = lists[source];
+  const holdingsAll = lists[source];
+  // find a stock out of hundreds: free text on symbol / company name, and a sector filter built from the sectors present in this list
+  const [query, setQuery] = useState("");
+  const [sectorSel, setSectorSel] = useState("");
+  const sectorOptions = useMemo(() => [...new Set(holdingsAll.map((h) => h.sector).filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b)), [holdingsAll]);
+  const sectorActive = sectorSel && sectorOptions.includes(sectorSel) ? sectorSel : "";
+  const qNeedle = query.trim().toLowerCase();
+  const holdings = useMemo(
+    () => holdingsAll.filter((h) => (!sectorActive || h.sector === sectorActive) && (!qNeedle || h.symbol.toLowerCase().includes(qNeedle) || (h.name ?? "").toLowerCase().includes(qNeedle))),
+    [holdingsAll, sectorActive, qNeedle],
+  );
   const ranked = RANKED.includes(source);
   const metricLabel = SOURCES.find(([k]) => k === source)![2];
 
@@ -217,7 +229,14 @@ export default function PortfolioCharts() {
     function onKeyDown(e: KeyboardEvent) {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
-      if (sortedHoldings.length === 0 || currentIndex === -1) return;
+      if (sortedHoldings.length === 0) return;
+      if (currentIndex === -1) {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          go(sortedHoldings[0].symbol); // the chart's stock is filtered out: ↓ jumps to the first match
+        }
+        return;
+      }
       if (e.key === "ArrowUp" && currentIndex > 0) {
         e.preventDefault();
         go(sortedHoldings[currentIndex - 1].symbol);
@@ -395,8 +414,33 @@ export default function PortfolioCharts() {
               ))}
             </div>
           )}
+          <div className="flex gap-1 px-2 pb-1">
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && sortedHoldings[0]) go(sortedHoldings[0].symbol);
+                if (e.key === "Escape") setQuery("");
+              }}
+              placeholder="🔍 Search symbol or name"
+              className="min-w-0 flex-1 border border-slate-300 rounded px-2 py-1 text-[11px] bg-transparent text-slate-700 placeholder:text-slate-400"
+            />
+            <select
+              value={sectorActive}
+              onChange={(e) => setSectorSel(e.target.value)}
+              className="w-[40%] border border-slate-300 rounded px-1 py-1 text-[11px] bg-transparent text-slate-600"
+              title="Filter by sector / industry"
+            >
+              <option value="">All sectors</option>
+              {sectorOptions.map((x) => (
+                <option key={x} value={x}>
+                  {x}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="px-2 py-1">
-            {holdings.length} {source === "portfolio" ? "holdings" : "stocks"} · {source === "technical" ? "Technical page, by RS 3M" : source === "momentum" ? "Sharpe Momentum, by Mom #" : source === "techmom" ? "Tech + Mom, by Mix #" : "by allocation"} · ↑↓ to browse
+            {holdings.length}{holdings.length !== holdingsAll.length ? ` of ${holdingsAll.length}` : ""} {source === "portfolio" ? "holdings" : "stocks"} · {source === "technical" ? "Technical page, by RS 3M" : source === "momentum" ? "Sharpe Momentum, by Mom #" : source === "techmom" ? "Tech + Mom, by Mix #" : "by allocation"} · ↑↓ to browse
           </div>
           <div className={`grid ${source === "portfolio" ? "grid-cols-[1fr_38px_38px_44px_52px]" : "grid-cols-[1fr_38px_38px_38px_42px]"} gap-1 px-2 pb-1 font-medium`}>
             {(
@@ -417,7 +461,7 @@ export default function PortfolioCharts() {
         </div>
         {holdings.length === 0 && (
           <div className="p-3 text-xs text-slate-500">
-            {source === "portfolio" ? "No portfolio holdings yet — run the PortfolioAllocation skill first." : "Nothing in this list yet — run its screener first (Momentum or Technical page)."}
+            {holdingsAll.length > 0 ? "No stock in this list matches — clear the search or sector filter, or try another tab." : source === "portfolio" ? "No portfolio holdings yet — run the PortfolioAllocation skill first." : "Nothing in this list yet — run its screener first (Momentum or Technical page)."}
           </div>
         )}
         {sortedHoldings.map((h) => (
