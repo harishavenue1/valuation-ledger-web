@@ -102,6 +102,7 @@ export default function PortfolioCharts() {
     pct_from_52w_high: number | null;
     avg_price?: number | null; // portfolio only: the buy average
     pnl_pct?: number | null; // portfolio only: gain/loss on that average
+    rs?: number | null; // portfolio only: the Technical page's RS 3M (percentile among the NSE 750), when it has the stock
     name?: string; // company name, for the search box
     sector?: string; // sector / industry, for the filter
   }
@@ -152,16 +153,17 @@ export default function PortfolioCharts() {
 
   const pfHoldings = useMemo(() => {
     const rows = bundle.momentum_screeners.portfolioAllocation?.rows ?? [];
+    const rsOf = new Map<string, number>(((bundle.momentum_screeners.chartistRs?.rows ?? []) as any[]).filter((t) => t.rs_3m != null).map((t) => [t.symbol as string, t.rs_3m as number]));
     const seen = new Set<string>();
     const out: Holding[] = [];
     for (const r of rows) {
       if (!r.symbol || seen.has(r.symbol)) continue;
       seen.add(r.symbol);
-      out.push({ symbol: r.symbol, metric: r.pct_of_portfolio ?? 0, day_change_pct: r.day_change_pct ?? null, pct_from_ath: r.pct_from_ath ?? null, pct_from_52w_high: r.pct_from_52w_high ?? null, avg_price: r.avg_price ?? null, pnl_pct: r.pnl_pct ?? null, name: r.name ?? "", sector: r.sector ?? "" });
+      out.push({ symbol: r.symbol, metric: r.pct_of_portfolio ?? 0, day_change_pct: r.day_change_pct ?? null, pct_from_ath: r.pct_from_ath ?? null, pct_from_52w_high: r.pct_from_52w_high ?? null, avg_price: r.avg_price ?? null, pnl_pct: r.pnl_pct ?? null, rs: rsOf.get(r.symbol) ?? null, name: r.name ?? "", sector: r.sector ?? "" });
     }
     out.sort((a, b) => (b.metric ?? 0) - (a.metric ?? 0));
     return out;
-  }, [bundle.momentum_screeners.portfolioAllocation]);
+  }, [bundle.momentum_screeners.portfolioAllocation, bundle.momentum_screeners.chartistRs]);
 
   const owned = useMemo(() => new Set(pfHoldings.map((h) => h.symbol)), [pfHoldings]);
   const techMomRows = useMemo(() => buildTechMom(bundle.momentum_screeners.sharpeMomentum, bundle.momentum_screeners.chartistRs, owned), [bundle.momentum_screeners.sharpeMomentum, bundle.momentum_screeners.chartistRs, owned]);
@@ -198,7 +200,7 @@ export default function PortfolioCharts() {
   // follows whatever order is currently ON SCREEN, not always the
   // underlying allocation-weight order — see sortedHoldings below,
   // used for both the list and the up/down navigation.
-  type SortKey = "symbol" | "metric" | "day_change_pct" | "pct_from_ath" | "pct_from_52w_high" | "avg_price" | "pnl_pct";
+  type SortKey = "symbol" | "metric" | "day_change_pct" | "pct_from_ath" | "pct_from_52w_high" | "avg_price" | "pnl_pct" | "rs";
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
 
@@ -467,14 +469,14 @@ export default function PortfolioCharts() {
           <div className="px-2 py-1">
             {holdings.length}{holdings.length !== holdingsAll.length ? ` of ${holdingsAll.length}` : ""} {source === "portfolio" ? "holdings" : "stocks"} · {source === "technical" ? "Technical page, by RS 3M" : source === "momentum" ? "Sharpe Momentum, by Mom #" : source === "techmom" ? "Tech + Mom, by Mix #" : "by allocation"} · ↑↓ to browse
           </div>
-          <div className={`grid ${source === "portfolio" ? "grid-cols-[1fr_38px_38px_44px_52px]" : "grid-cols-[1fr_38px_38px_38px_42px]"} gap-1 px-2 pb-1 font-medium`}>
+          <div className={`grid ${source === "portfolio" ? "grid-cols-[1fr_36px_36px_24px_32px_44px]" : "grid-cols-[1fr_38px_38px_38px_42px]"} gap-1 px-2 pb-1 font-medium`}>
             {(
               [
                 ["symbol", "Symbol"],
                 ["metric", metricLabel],
                 ["day_change_pct", "Day%"],
                 ...(source === "portfolio"
-                  ? [["pnl_pct", "P&L%"], ["avg_price", "Avg ₹"]]
+                  ? [["rs", "RS"], ["pnl_pct", "P&L%"], ["avg_price", "Avg ₹"]]
                   : [["pct_from_ath", "ATH%"], ["pct_from_52w_high", "52WH%"]]),
               ] as [SortKey, string][]
             ).map(([key, label]) => (
@@ -493,7 +495,7 @@ export default function PortfolioCharts() {
           <button
             key={h.symbol}
             onClick={() => go(h.symbol)}
-            className={`w-full grid ${source === "portfolio" ? "grid-cols-[1fr_38px_38px_44px_52px]" : "grid-cols-[1fr_38px_38px_38px_42px]"} gap-1 items-center px-2 py-1.5 text-xs text-left border-b border-slate-100 ${
+            className={`w-full grid ${source === "portfolio" ? "grid-cols-[1fr_36px_36px_24px_32px_44px]" : "grid-cols-[1fr_38px_38px_38px_42px]"} gap-1 items-center px-2 py-1.5 text-xs text-left border-b border-slate-100 ${
               h.symbol === symbol ? "bg-indigo-50 text-indigo-700 font-semibold" : "text-slate-600 hover:bg-slate-50"
             }`}
           >
@@ -518,6 +520,7 @@ export default function PortfolioCharts() {
             </span>
             {source === "portfolio" ? (
               <>
+                <span className={`tabular-nums text-right ${h.rs == null ? "text-slate-300" : h.rs >= 80 ? "text-emerald-600" : h.rs < 50 ? "text-red-500" : "text-slate-500"}`} title="RS 3M from the Technical page (percentile among the NSE 750)">{h.rs == null ? "—" : h.rs}</span>
                 <span className="text-right">
                   <Signed v={h.pnl_pct ?? null} digits={0} />
                 </span>
