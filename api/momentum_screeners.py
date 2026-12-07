@@ -4080,6 +4080,8 @@ def _run_chartist_rs(symbols, name_map, sector_map):
         for L, k in ((16, "16w"), (33, "33w"), (52, "52w")):
             if len(bc) > L and bc[-1 - L]:
                 bench[k] = round((bc[-1] / bc[-1 - L] - 1) * 100, 2)
+            if len(bc) > L + 1 and bc[-2 - L]:  # the same look-back ending last week, for the week-on-week change in RS
+                bench[k + "_1w"] = round((bc[-2] / bc[-2 - L] - 1) * 100, 2)
     except Exception:
         bench = {}
     rows = []
@@ -4090,6 +4092,12 @@ def _run_chartist_rs(symbols, name_map, sector_map):
             sv = r.get(f"w_pct_{k}")
             if sv is not None:
                 rs_x[f"rs_{k}"] = round(((1 + sv / 100) / (1 + bv / 100) - 1) * 100, 1)
+        for k in ("16w", "33w", "52w"):  # RS a week ago and the change since (Buy Trigger's Δ1W columns)
+            sv, bv = r.get(f"w_pct_{k}_1w"), bench.get(f"{k}_1w")
+            if sv is not None and bv is not None and f"rs_{k}" in rs_x:
+                prev = round(((1 + sv / 100) / (1 + bv / 100) - 1) * 100, 1)
+                rs_x[f"rs_{k}_1w"] = prev
+                rs_x[f"rs_{k}_d1w"] = round(rs_x[f"rs_{k}"] - prev, 1)
         rows.append({**r, **rs_x, "sector": sector_map.get(r["symbol"], r.get("sector", "")), **({"theme_n": n_i[0], "theme_rank": n_i[1]} if n_i else {})})
     for x in rows:
         if x["symbol"] in mine:

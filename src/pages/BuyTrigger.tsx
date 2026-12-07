@@ -18,6 +18,11 @@ const COLS: Col[] = (() => {
   const rs = (key: string, label: string, weeks: string): Col => ({
     key, label, width: 4.6, title: `Relative Strength vs the Nifty 500 over ${weeks} weeks, as the indicator prints it: (stock ÷ stock ${weeks}W ago) ÷ (index ÷ index ${weeks}W ago) − 1, so 1.04 means 104% ahead of the index`, render: (r) => rsCell(r[key]),
   });
+  const d1w = (key: string, label: string, weeks: string): Col => ({
+    key, label, width: 4.6,
+    title: `Change in RS ${weeks}W over the last week: today's RS ${weeks}W minus the same figure computed at last week's close. Positive = the stock gained on the Nifty 500 this week`,
+    render: (r) => (r[key] == null ? <span className="text-slate-300">—</span> : <span className={r[key] > 0 ? "text-emerald-600" : r[key] < 0 ? "text-red-500" : "text-slate-500"}>{r[key] > 0 ? "+" : ""}{fmtNum(r[key] / 100, 2)}</span>),
+  });
   const verdict: Col = {
     key: "verdict", label: "Verdict", align: "left", width: 5.6,
     title: "Triggered = Relative Strength vs the Nifty 500 is above zero on all three look-backs (16, 33 and 52 weeks). NA = it is not, or the stock has no 52 weeks of stored history yet.",
@@ -30,7 +35,7 @@ const COLS: Col[] = (() => {
   };
   const at = (k: string) => base.findIndex((c) => c.key === k) + 1;
   const cols = [...base];
-  cols.splice(at("rs_chg_4w"), 0, rs("rs_16w", "RS 16W", "16"), rs("rs_33w", "RS 33W", "33"), rs("rs_52w", "RS 52W", "52"), verdict, mom);
+  cols.splice(at("rs_chg_4w"), 0, rs("rs_16w", "RS 16W", "16"), rs("rs_33w", "RS 33W", "33"), rs("rs_52w", "RS 52W", "52"), d1w("rs_16w_d1w", "RS16 Δ1W", "16"), d1w("rs_33w_d1w", "RS33 Δ1W", "33"), d1w("rs_52w_d1w", "RS52 Δ1W", "52"), verdict, mom);
   // the text columns (symbol, name, sector) get a wider, equal share; every numeric column below shares one equal width
   const TEXT = new Set(["symbol", "sector"]);
   const wt = (c: Col) => (TEXT.has(c.key) ? 2.4 : 1);
