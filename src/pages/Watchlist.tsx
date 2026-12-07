@@ -165,7 +165,7 @@ export default function Watchlist() {
   const navigate = useNavigate();
   const watchlist = useWatchlist();
   const [refreshing, setRefreshing] = useState(false);
-  const { ready } = useScreeners(["portfolioAllocation", "nseScreener", "52wHigh", "52wLow", "allTimeHigh", "nse750Fundamentals"]);
+  const { ready } = useScreeners(["portfolioAllocation", "nseScreener", "52wHigh", "52wLow", "allTimeHigh", "nse750Fundamentals", "chartistRs", "sharpeMomentum"]);
 
   const tickers = bundle.watchlist.tickers;
   // 2026-09-11 ("split watchlist into 2 parts actual owned in
@@ -221,8 +221,14 @@ export default function Watchlist() {
   const [detailError, setDetailError] = useState("");
   const lastFetchedKey = useRef("");
 
+  // 2026-12-07 ("add a RS value and Mom value from technical and Mom page"): RS 3M = the Technical page's 3-month RS percentile (chartistRs),
+  // Mom # = the stock's rank on the Sharpe Momentum page (sharpeMomentum). Joined by symbol; a stock on neither list shows a dash.
+  const rsBySymbol = useMemo(() => new Map<string, number>(((bundle.momentum_screeners.chartistRs?.rows ?? []) as any[]).filter((r) => r.rs_3m != null).map((r) => [String(r.symbol), r.rs_3m as number])), [bundle.momentum_screeners.chartistRs]);
+  const momBySymbol = useMemo(() => new Map<string, number>(((bundle.momentum_screeners.sharpeMomentum?.rows ?? []) as any[]).map((r) => [String(r.symbol), r.rank as number])), [bundle.momentum_screeners.sharpeMomentum]);
+
   const outsideNse750: string[] = [];
-  const rows: Record<string, any>[] = tickers.map((t) => {
+  const rows: Record<string, any>[] = tickers.map((t) => ({ ...rowFor(t), rs_3m_tech: rsBySymbol.get(t) ?? null, mom_rank: momBySymbol.get(t) ?? null }));
+  function rowFor(t: string): Record<string, any> {
     const nse = nseBySymbol.get(t);
     if (nse) return { ...nse, symbol: t, momentumTags: momentumTagsFor(t) };
     outsideNse750.push(t);
@@ -251,7 +257,7 @@ export default function Watchlist() {
       price: stock?.current_price ?? toNum(vr?.price) ?? toNum(live?.price) ?? null,
       momentumTags: momentumTagsFor(t),
     };
-  });
+  }
   // Keyed on the sorted ticker list, not the array reference, so the
   // effect below only re-fires when the actual SET of off-universe
   // tickers changes, not on every render.
@@ -335,8 +341,15 @@ export default function Watchlist() {
     api.setWatchlistGroup(symbol, group).catch(() => setBundle((b) => ({ ...b, watchlist: { ...b.watchlist, groups: prev } })));
   }
 
+  const extra: Col[] = [
+    { key: "rs_3m_tech", label: "RS 3M", width: NUM_W, title: "The Technical page's RS: percentile (1-99) of the 3-month return among the NSE 750", render: (r) => dashOr(r.rs_3m_tech, (v) => <span className={`font-semibold ${v >= 80 ? "text-emerald-600" : v < 50 ? "text-red-500" : ""}`}>{v}</span>) },
+    { key: "mom_rank", label: "Mom #", width: NUM_W, title: "Rank on the Sharpe Momentum page (12-month return ÷ volatility); a dash = not ranked there", render: (r) => dashOr(r.mom_rank, (v) => <span className="font-semibold">{v}</span>) },
+  ];
+  const sectorAt = BASE_COLS.findIndex((c) => c.key === "sector") + 1;
   const cols: Col[] = [
-    ...BASE_COLS,
+    ...BASE_COLS.slice(0, sectorAt),
+    ...extra,
+    ...BASE_COLS.slice(sectorAt),
     {
       key: "group",
       label: "Group",
