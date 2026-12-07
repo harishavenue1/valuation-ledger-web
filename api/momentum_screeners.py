@@ -4106,6 +4106,16 @@ def _run_chartist_rs(symbols, name_map, sector_map):
             conn.close()
     except Exception:
         pass
+    try:  # 2026-12-07 ("on daily basis by default update prices alone if no pf update run was done"): reprice the Allocation page from these technicals right away;
+        # skipped per holding when the last PF update is as new as today's technicals, quantities stay as of that PF update
+        from refresh_price import _reprice_allocation
+        conn = get_conn()
+        try:
+            _reprice_allocation(conn)
+        finally:
+            conn.close()
+    except Exception:
+        pass
     return {"label": "Chartist_RS_Scanner", "push_rows": rows, "scanned": len(rows), "skipped": 0, "as_of": as_of,
             "extra": {"funnel": funnel, "health": health or {}, "session": as_of, "bench": bench}}, None
 
