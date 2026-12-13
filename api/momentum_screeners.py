@@ -6259,6 +6259,9 @@ def _chart_ind_params(raw):
     return out
 
 
+# Sized for the free 512 MB instance: a daily chart result is ~1.6 MB and a daily Yahoo series ~0.3 MB, so these cap the two caches near 65 + 25 MB
+# (the old limits of 300 and 400 allowed ~600 MB).
+CHART_RESULT_MAX, CHART_YAHOO_MAX = 40, 80
 _CHART_YAHOO_CACHE = {}  # (ticker, interval) -> (fetched_at, rows): Yahoo only supplies the OLD bars (the NSE store covers the recent ones), so 6 hours is plenty
 _CHART_RESULT_CACHE = {}  # (symbol, range, tf) -> (computed_at, chart): the finished payload, 5 minutes
 
@@ -6269,7 +6272,7 @@ def _chart_fetch_weekly_bars(yahoo_ticker, interval="1wk"):
         return list(hit[1])
     rows = _chart_fetch_weekly_bars_live(yahoo_ticker, interval)
     if rows:
-        if len(_CHART_YAHOO_CACHE) > 400:
+        if len(_CHART_YAHOO_CACHE) >= CHART_YAHOO_MAX:
             _CHART_YAHOO_CACHE.pop(next(iter(_CHART_YAHOO_CACHE)))
         _CHART_YAHOO_CACHE[(yahoo_ticker, interval)] = (time.time(), list(rows))
     return rows
@@ -6480,7 +6483,7 @@ def _run_chart_data(symbol, range_param, tf="w", ind=None):
         return hit[1]
     chart = _run_chart_data_uncached(symbol, range_param, tf, ind)
     if chart is not None:
-        if len(_CHART_RESULT_CACHE) > 300:
+        if len(_CHART_RESULT_CACHE) >= CHART_RESULT_MAX:
             _CHART_RESULT_CACHE.pop(next(iter(_CHART_RESULT_CACHE)))
         _CHART_RESULT_CACHE[key] = (time.time(), chart)
     return chart
