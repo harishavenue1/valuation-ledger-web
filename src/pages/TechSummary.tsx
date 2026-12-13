@@ -80,7 +80,7 @@ export default function TechSummary() {
   const total = sectors.reduce((n, s) => n + s.stocks.length, 0);
   const most = Math.max(1, ...sectors.filter((s) => s.name !== OTHER).map((s) => s.stocks.length));
   const jump = (name: string) => document.getElementById(`ts-${name.replace(/[^A-Za-z]+/g, "-")}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-  const num = "px-2 py-1.5 text-right tabular-nums";
+  const num = "px-2 py-1.5 text-center tabular-nums";
   const box = "border border-slate-300 rounded px-2 py-1 text-sm w-16 bg-transparent";
 
   return (
@@ -115,14 +115,21 @@ export default function TechSummary() {
         <div className="text-slate-500 text-sm py-10 text-center border border-slate-200 rounded">No stock passes these cut-offs.</div>
       ) : (
         <>
-          <div className="overflow-x-auto border border-slate-200 rounded mb-6 max-w-4xl">
-            <table className="w-full text-xs min-w-[560px]">
+          <div className="overflow-x-auto border border-slate-200 rounded mb-6">
+            <table className="w-full table-fixed text-xs min-w-[640px]">
+              <colgroup>
+                <col style={{ width: "4%" }} />
+                <col style={{ width: `${(96 * 2) / 7}%` }} />
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <col key={i} style={{ width: `${96 / 7}%` }} />
+                ))}
+              </colgroup>
               <thead className="bg-slate-50 text-slate-500">
                 <tr>
-                  <th className="px-2 py-1.5 text-left w-8">#</th>
+                  <th className="px-2 py-1.5 text-left">#</th>
                   <th className="px-2 py-1.5 text-left">Sector</th>
                   <th className={num}>Stocks</th>
-                  <th className="px-2 py-1.5 w-1/4"></th>
+                  <th className="px-2 py-1.5"></th>
                   <th className={num}>RS &gt; {rsCut}</th>
                   <th className={num}>Mom top {momCut}</th>
                   <th className={num}>Both</th>
@@ -151,7 +158,13 @@ export default function TechSummary() {
 
           <h2 className="text-base font-semibold mb-2">Top {PER_SECTOR} in each sector</h2>
           <div className="overflow-x-auto border border-slate-200 rounded">
-            <table className="w-full text-xs min-w-[920px]">
+            <table className="w-full table-fixed text-xs min-w-[960px]">
+              <colgroup>
+                <col style={{ width: `${200 / 13}%` }} />
+                {Array.from({ length: 11 }, (_, i) => (
+                  <col key={i} style={{ width: `${100 / 13}%` }} />
+                ))}
+              </colgroup>
               <thead className="bg-slate-50 text-slate-500">
                 <tr>
                   <th className="px-2 py-1.5 text-left">Symbol</th>
@@ -165,7 +178,7 @@ export default function TechSummary() {
                   <th className={num}>vs ATH %</th>
                   <th className={num}>vs 52WH %</th>
                   <th className={num}>Mcap ₹ Cr</th>
-                  <th className="px-2 py-1.5 text-left">Status</th>
+                  <th className={num}>Status</th>
                 </tr>
               </thead>
               {sectors.map((s) => {
@@ -221,7 +234,7 @@ export default function TechSummary() {
                           <td className={num}>{pct(r.pct_from_ath)}</td>
                           <td className={num}>{pct(r.pct_from_52w_high)}</td>
                           <td className={num}>{r.market_cap_cr == null ? "—" : fmtNum(r.market_cap_cr, 0)}</td>
-                          <td className="px-2 py-1.5 text-slate-500">{r.status ?? "—"}</td>
+                          <td className={`${num} text-slate-500`}>{r.status ?? "—"}</td>
                         </tr>
                       );
                     })}
