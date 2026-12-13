@@ -6478,6 +6478,20 @@ def _run_chart_data(symbol, range_param, tf="w", ind=None):
     return chart
 
 
+def _chart_prepend_bse(rows, bse):
+    """An NSE series that starts late (the stock was on BSE first) gets the older BSE bars in front. Only when the two agree within 10% on the
+    bar where NSE starts, which also rules out a different company sharing the symbol; the older bars are scaled to that seam."""
+    first = rows[0]
+    seam = next((r for r in bse if r[0] == first[0]), None)
+    if not seam or not seam[4] or not first[4]:
+        return rows
+    f = first[4] / seam[4]
+    if abs(f - 1) > 0.1:
+        return rows
+    older = [(r[0], r[1] * f, r[2] * f, r[3] * f, r[4] * f, *r[5:]) for r in bse if r[0] < first[0]]
+    return older + list(rows)
+
+
 def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
     ind = ind or CHART_IND_DEFAULTS
     """tf: "d" daily, "w" weekly (the account's own timeframe — all three signal
@@ -6495,6 +6509,10 @@ def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
             bo = _chart_normalise_daily(bo) if base_tf == "d" else _chart_normalise_yahoo(bo)
             if bo and (rows is None or bo[-1][0] > rows[-1][0]):
                 rows = bo
+    elif len(rows) < (1200 if base_tf == "d" else 250):  # NSE history shorter than the 5 years asked for: BSE may go further back
+        bo = _chart_fetch_weekly_bars(f"{symbol}.BO", "1d" if base_tf == "d" else "1wk")
+        if bo:
+            rows = _chart_prepend_bse(rows, _chart_normalise_daily(bo) if base_tf == "d" else _chart_normalise_yahoo(bo))
     if rows is not None and tf == "m":
         rows = _chart_to_monthly(rows)
     if rows is None:
