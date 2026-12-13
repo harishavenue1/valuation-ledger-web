@@ -152,6 +152,100 @@ def update_history(budget_s=60, today=None):
     return doc["weeks"], {"fetched": fetched, "errors": errors, "weeks": len(doc["weeks"])}
 
 
+# ---- RSI divergence of each sector against the Nifty 50 (2026-12-13, "under ratios page add a new tab with all sectors/nifty divergence")
+DAILY_KEY = "ratio_daily"  # {"v": LABELS_V, "days": {iso: {label: close}}, "none": [dates NSE has no file for]}
+DAILY_DAYS = 400  # calendar days: about 270 trading days, enough for RSI(14) to settle and to see a few months of swings
+
+
+def update_daily(budget_s=90, today=None):
+    """Daily closes of the Nifty 50 and the sector indices for the last DAILY_DAYS, newest first, resumable across runs."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    t0 = time.monotonic()
+    today = today or date.today()
+    conn = get_conn()
+    try:
+        doc = get_meta(conn, DAILY_KEY, None) or {}
+    finally:
+        conn.close()
+    if doc.get("v") != LABELS_V:
+        doc = {"v": LABELS_V, "days": {}, "none": []}
+    days, none = doc["days"], set(doc.get("none") or [])
+    wanted = {"Nifty 50"} | {label for _, _, label, _ in SECTORS}
+    todo = []
+    for back in range(DAILY_DAYS + 1):
+        d = today - timedelta(days=back)
+        if d.weekday() < 5 and d.isoformat() not in days and d.isoformat() not in none:
+            todo.append(d)
+    session = requests.Session()
+
+    def one(d):
+        try:
+            return d, _fetch_day(d, session), False
+        except Exception:
+            return d, None, True
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for i in range(0, len(todo), 16):
+            if time.monotonic() - t0 > budget_s:
+                break
+            results = list(pool.map(one, todo[i:i + 16]))
+            for d, v, failed in results:
+                if failed:
+                    continue
+                if v:
+                    days[d.isoformat()] = {k: x[0] for k, x in v.items() if k in wanted}
+                elif (today - d).days > 3:  # recent days may simply not be published yet
+                    none.add(d.isoformat())
+            if sum(f for *_, f in results) > len(results) // 2:  # NSE refusing: try again next run
+                break
+    cutoff = (today - timedelta(days=DAILY_DAYS)).isoformat()
+    doc = {"v": LABELS_V, "days": {k: v for k, v in days.items() if k >= cutoff}, "none": sorted(k for k in none if k >= cutoff)}
+    conn = get_conn()
+    try:
+        set_meta(conn, DAILY_KEY, doc)
+    finally:
+        conn.close()
+    return doc["days"]
+
+
+def _rsi(s, n=14):
+    d = s.diff()
+    up = d.clip(lower=0).ewm(alpha=1 / n, adjust=False, min_periods=n).mean()
+    down = (-d.clip(upper=0)).ewm(alpha=1 / n, adjust=False, min_periods=n).mean()
+    return 100 - 100 / (1 + up / down)
+
+
+def _divergence(s, k, recent, look):
+    """The newest regular RSI divergence on a series of closes, or none.
+    A swing high (low) is the highest (lowest) close within k bars either side. Bearish: a higher swing high than the one before it, with a lower RSI.
+    Bullish: a lower swing low with a higher RSI. The newer swing may still be forming (fewer than k bars after it). It must be within the last
+    `recent` bars and the older one within `look` bars of it."""
+    s = s.dropna()
+    if len(s) < 60:
+        return None
+    r = _rsi(s)
+    v, n = s.to_numpy(float), len(s)
+    best = None
+    for kind, sign in (("bear", 1), ("bull", -1)):
+        x = v * sign
+        pivots = [i for i in range(k, n - k) if x[i] == x[i - k:i + k + 1].max()]
+        forming = [i for i in range(n - k, n) if x[i] == x[i - k:].max()]
+        p2 = forming[-1] if forming else (pivots[-1] if pivots else None)
+        if p2 is None or n - 1 - p2 > recent:
+            continue
+        earlier = [i for i in pivots if p2 - look <= i < p2 - k]
+        if not earlier:
+            continue
+        p1 = earlier[-1]
+        gap = float(sign * (r.iloc[p1] - r.iloc[p2]))
+        if x[p2] > x[p1] and gap >= 2 and (best is None or p2 > best[0]):
+            point = lambda i: [s.index[i].date().isoformat(), round(float(v[i]), 5), round(float(r.iloc[i]), 1)]
+            best = (p2, {"type": kind, "gap": round(gap, 1), "forming": bool(forming), "from": point(p1), "to": point(p2)})
+    out = best[1] if best else {"type": None}
+    return {**out, "rsi": round(float(r.iloc[-1]), 1)}
+
+
 def _yahoo(ticker, period="max"):
     import yfinance as yf
 
@@ -243,6 +337,16 @@ def build(budget_s=60):
         return pd.Series([(w["v"].get(label) or [None, None, None])[i] for w in recs], index=idx, dtype="float64")
 
     n50 = col("Nifty 50", 0)
+    daily = update_daily()
+    ddays = sorted(daily)
+    didx = pd.to_datetime(ddays)
+    dcol = lambda label: pd.Series([daily[d].get(label) for d in ddays], index=didx, dtype="float64")
+    divergence = []
+    for key, short, label, sym in SECTORS:
+        d = _divergence(dcol(label) / dcol("Nifty 50"), k=5, recent=10, look=90)  # newer swing within 2 weeks
+        w = _divergence(col(label, 0) / n50, k=3, recent=4, look=40)  # within a month
+        if d or w:
+            divergence.append({"symbol": key, "sector": short, "tv": f"NSE:{sym}/NSE:NIFTY", "d": d, "w": w})
     blocks = []
 
     def add(b):
@@ -309,4 +413,5 @@ def build(budget_s=60):
         if "pe" in row or "pb" in row:
             valuation.append(row)
     history = {**stats, "first": recs[0]["d"] if recs else None, "last": recs[-1]["d"] if recs else None}
-    return blocks, {"valuation": valuation, "silver": silver_info, "history": history}
+    return blocks, {"valuation": valuation, "silver": silver_info, "history": history,
+                    "divergence": {"rows": divergence, "as_of": ddays[-1] if ddays else None, "days": len(ddays)}}
