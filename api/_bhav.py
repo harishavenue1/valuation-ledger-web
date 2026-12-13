@@ -20,8 +20,9 @@ Things learned from real files (see the spike) that shape this module:
     split record for just that symbol (the only per-stock Yahoo call). A
     flagged jump nobody has confirmed yet is never shown across: the symbol's
     history is cut at it.
-  - Index members like SIGMAADV trade in series BE, SME names in SM, so
-    series EQ, BE and SM are all kept (EQ wins if a symbol shows up twice).
+  - Index members like SIGMAADV trade in series BE, SME names in SM or (when
+    on trade-for-trade) ST, so series EQ, BE, SM and ST are all kept (EQ wins
+    if a symbol shows up twice). Without ST an SME stock loses those months.
 
 Storage: one JSONB row per (symbol, quarter) holding that quarter's bars as
 columns (bhav_chunks) — 5x smaller than a row per bar, and the daily update
@@ -47,7 +48,7 @@ from _db import get_conn, get_meta, set_meta
 BHAV_URL = "https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{d}.csv"
 NAMES_URL = "https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv"
 SME_NAMES_URL = "https://nsearchives.nseindia.com/emerge/corporates/content/SME_EQUITY_L.csv"
-SERIES_PRIORITY = {"EQ": 0, "BE": 1, "SM": 2}
+SERIES_PRIORITY = {"EQ": 0, "BE": 1, "SM": 2, "ST": 3}
 # Donchian channel on WEEKLY bars (the user's chart is 1W, length 27) and the
 # "squeeze then trigger" pattern built on it: the 27-week band tightens and its
 # upper edge stays flat for a while, then a close above that flat edge is the trigger.
@@ -159,7 +160,7 @@ def fetch_file(d, session):
 def parse_day(text):
     """(trade_date_iso|None, {symbol: [o, h, l, c, v, deliv_pct, series]}).
     Trade date comes from DATE1 inside the file (holiday files are copies of
-    the previous day). One row per symbol, series priority EQ > BE > SM."""
+    the previous day). One row per symbol, series priority EQ > BE > SM > ST."""
     rows = {}
     dates = collections.Counter()
     # splitlines (not StringIO) and NULs stripped: a few old files are damaged,

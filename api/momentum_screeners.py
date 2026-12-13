@@ -6344,7 +6344,7 @@ def _chart_store_only(symbol, tf="w"):
         from _bhav import symbol_bars
 
         got = symbol_bars(symbol, tf)
-        if not got or len(got[0]) < 30:
+        if not got or len(got[0]) < 2:
             return None
         epoch = datetime(1970, 1, 1)
         return [(int((datetime.fromisoformat(w[0]) - epoch).total_seconds()), *w[1:]) for w in got[0]]
@@ -6434,7 +6434,7 @@ def _chart_merge_store(symbol, rows, tf="w", got=None):
         if not got:
             return rows
         store_weeks, _last = got
-        if len(store_weeks) < 8:
+        if len(store_weeks) < 8 and len(rows) >= len(store_weeks):  # a new SME listing: Yahoo often has a single bar, the store more
             return rows
         epoch = datetime(1970, 1, 1)
         st = [(int((datetime.fromisoformat(w[0]) - epoch).total_seconds()), *w[1:]) for w in store_weeks]
@@ -6453,6 +6453,14 @@ def _chart_merge_store(symbol, rows, tf="w", got=None):
         return rows
 
 
+def _chart_plain_symbol(symbol):
+    """Yahoo lists NSE's SME stocks as AIMTRON-SM (one bar of history under that name); NSE and our store call them AIMTRON."""
+    for suffix in ("-SM", "-ST"):
+        if symbol.endswith(suffix) and len(symbol) > len(suffix):
+            return symbol[: -len(suffix)]
+    return symbol
+
+
 def _chart_symbol_search(q):
     """NSE and BSE listings matching a typed symbol or company name (Yahoo's search), for the chart's symbol box when the app's own lists
     don't have the stock. One row per symbol, the NSE listing preferred; an empty list on any failure."""
@@ -6468,6 +6476,7 @@ def _chart_symbol_search(q):
     found = {}
     for x in quotes:
         base, _, suffix = str(x.get("symbol") or "").partition(".")
+        base = _chart_plain_symbol(base)
         if suffix not in ("NS", "BO") or not base or x.get("quoteType") not in ("EQUITY", "ETF", "MUTUALFUND"):
             continue
         if base not in found or suffix == "NS":
@@ -6477,6 +6486,7 @@ def _chart_symbol_search(q):
 
 def _run_chart_data(symbol, range_param, tf="w", ind=None):
     ind = ind or CHART_IND_DEFAULTS
+    symbol = _chart_plain_symbol(symbol)
     key = (symbol, range_param, tf, tuple(sorted(ind.items())))
     hit = _CHART_RESULT_CACHE.get(key)
     if hit and time.time() - hit[0] < 300:
