@@ -315,7 +315,7 @@ export default function CandlestickChart({
         // and zooms with the RIGHT EDGE fixed (bars grow/shrink leftwards),
         // not around the cursor. The wheel is handled below for that; pinch
         // and axis-drag stay the library's own.
-        timeScale: { ...COMMON_LAYOUT.timeScale, rightOffset: RIGHT_GAP_BARS, minBarSpacing: 1, barSpacing: 8 },
+        timeScale: { ...COMMON_LAYOUT.timeScale, rightOffset: RIGHT_GAP_BARS, minBarSpacing: 1, barSpacing: 8, lockVisibleTimeRangeOnResize: true }, // a wider chart (list hidden, full screen) shows the same span, bigger
         handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
         handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       });

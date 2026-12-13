@@ -101,6 +101,14 @@ export default function PortfolioCharts() {
   const SOURCES: [Src, string, string][] = [["portfolio", "My Portfolio", "Alloc"], ["technical", "Technical", "RS 3M"], ["momentum", "Momentum", "Mom #"], ["techmom", "Tech + Mom", "Mix #"]];
   const RANKED: Src[] = ["momentum", "techmom"]; // the first column is a rank: 1 is best, so the first click sorts it ascending
   const SRC_KEY = "chartsListSource2";
+  // the stock list beside the chart can be hidden for a wider chart; remembered on this browser
+  const [listHidden, setListHidden] = useState(() => {
+    try { return localStorage.getItem("chartsListHidden") === "1"; } catch { return false; }
+  });
+  function toggleList() {
+    setListHidden(!listHidden);
+    try { localStorage.setItem("chartsListHidden", listHidden ? "0" : "1"); } catch { /* best-effort */ }
+  }
   const [source, setSourceState] = useState<Src>(() => {
     const q = qs.get("list");
     if (q && SOURCES.some(([k]) => k === q)) return q as Src;
@@ -427,7 +435,7 @@ export default function PortfolioCharts() {
   return (
     <div className="flex gap-4" style={{ height: "calc(100vh - 130px)" }}>
       {indOpen && <IndicatorSettings ind={ind} lines={lineVisibility} onApply={applyInd} onClose={() => setIndOpen(false)} />}
-      <div className="w-80 shrink-0 overflow-y-auto border border-slate-200 rounded-lg">
+      <div className={`w-80 shrink-0 overflow-y-auto border border-slate-200 rounded-lg ${listHidden ? "hidden" : ""}`}>
         <div className="sticky top-0 bg-slate-50 text-[10px] text-slate-400 border-b border-slate-200">
           <div className="grid grid-cols-4 gap-1 px-2 pt-2 pb-1">
             {SOURCES.map(([k, label]) => (
@@ -554,6 +562,17 @@ export default function PortfolioCharts() {
         {/* a TradingView-style dark card: top bar, left drawing banner, chart, bottom range strip */}
         <div ref={cardRef} className="flex-1 min-h-0 flex flex-col rounded-lg border border-[#2a2e39] overflow-hidden" style={{ background: "#131722" }}>
           <div className="shrink-0 flex items-center gap-1 px-2 h-11 border-b border-[#2a2e39] text-[13px] text-[#d1d4dc] relative z-30">
+            <button
+              onClick={toggleList}
+              aria-pressed={!listHidden}
+              aria-label={listHidden ? "Show the stock list" : "Hide the stock list"}
+              title={listHidden ? "Show the stock list" : "Hide the stock list (↑↓ still browse it)"}
+              className={`h-8 w-8 shrink-0 rounded hover:bg-[#2a2e39] flex items-center justify-center ${listHidden ? "text-[#787b86]" : "text-[#5b8def]"}`}
+            >
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+                <path d="M3 4h14v12H3zM8 4v12" />
+              </svg>
+            </button>
             <SymbolPicker symbol={symbol} options={symbolOptions} lists={symbolLists} search={(q) => api.searchSymbols(q).then((r) => r.results)} onPick={(s) => go(s)} typeToOpen={!indOpen && pickIdx == null} />
             {last && (
               <>
