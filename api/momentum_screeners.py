@@ -6412,14 +6412,22 @@ def _chart_rs_series(times, closes, bench, period):
     return out
 
 
-def _chart_merge_store(symbol, rows, tf="w"):
+def _chart_store_bars(symbol, tf):
+    try:
+        from _bhav import symbol_bars
+
+        return symbol_bars(symbol, tf)
+    except Exception:
+        return None
+
+
+def _chart_merge_store(symbol, rows, tf="w", got=None):
     """Weekly rows = NSE-store weeks (official closes) where the store has them,
     Yahoo only for the older weeks the store doesn't reach, rescaled so the seam
     is continuous. Any failure leaves the Yahoo rows untouched."""
     try:
-        from _bhav import symbol_bars
-
-        got = symbol_bars(symbol, tf)
+        if got is None:
+            got = _chart_store_bars(symbol, tf)
         if not got:
             return rows
         store_weeks, _last = got
@@ -6499,10 +6507,17 @@ def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
     monthly (aggregated from the weekly series)."""
     base_tf = "w" if tf == "m" else tf
     bse_only = False  # the prices are BSE's (the stock isn't on NSE, or NSE's series stopped): the page's TradingView button needs to know
-    rows = _chart_fetch_weekly_bars(f"{symbol}.NS", "1d" if base_tf == "d" else "1wk")
+    # the three slow reads (Yahoo, our NSE store, the index for RS) side by side instead of one after another
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        f_yahoo = ex.submit(_chart_fetch_weekly_bars, f"{symbol}.NS", "1d" if base_tf == "d" else "1wk")
+        f_store = ex.submit(_chart_store_bars, symbol, base_tf)
+        ex.submit(_chart_bench_closes, tf)  # warms its cache for the RS lines below
+        rows, got = f_yahoo.result(), f_store.result()
     if rows is not None:
         rows = _chart_normalise_daily(rows) if base_tf == "d" else _chart_normalise_yahoo(rows)
-    rows = _chart_merge_store(symbol, rows, base_tf) if rows is not None else _chart_store_only(symbol, base_tf)
+    rows = _chart_merge_store(symbol, rows, base_tf, got) if rows is not None else _chart_store_only(symbol, base_tf)
     # not on NSE (Yahoo or our store), or an NSE series that stopped weeks ago: try BSE (a BSE-only listing, e.g. from the chart's symbol box)
     if rows is None or time.time() - rows[-1][0] > 21 * 86400:
         bo = _chart_fetch_weekly_bars(f"{symbol}.BO", "1d" if base_tf == "d" else "1wk")

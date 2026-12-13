@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useData, useScreeners } from "../App";
 import { useWatchlist } from "../lib/useWatchlist";
 import SymbolPicker from "../components/SymbolPicker";
+import { chartCache, chartKey, loadChart } from "../lib/chartData";
 import { api, ApiError, ChartResponse } from "../lib/api";
 import { ChartHandle, prefetchDrawings } from "../components/ChartDrawings";
 import { EyeIcon } from "../components/icons";
@@ -72,17 +73,6 @@ const RANGES: { key: "6mo" | "1y" | "2y" | "5y"; label: string }[] = [
   { key: "2y", label: "2Y" },
   { key: "5y", label: "5Y" },
 ];
-
-// Chart responses kept for the session: the same stock/range/timeframe opens instantly and its neighbours are fetched ahead.
-const chartCache = new Map<string, { at: number; res: Awaited<ReturnType<typeof api.getChartData>> }>();
-const chartKey = (sy: string, range: string, tf: string, inputsSig = "") => `${sy}|${range}|${tf}|${inputsSig}`;
-function loadChart(sy: string, range: "6mo" | "1y" | "2y" | "5y", tf: "d" | "w" | "m", inputs: Record<string, number> | null = null) {
-  return api.getChartData(sy, range, tf, inputs).then((res) => {
-    if (chartCache.size > 80) chartCache.delete(chartCache.keys().next().value as string);
-    chartCache.set(chartKey(sy, range, tf, inputs ? JSON.stringify(inputs) : ""), { at: Date.now(), res });
-    return res;
-  });
-}
 
 export default function PortfolioCharts() {
   const { bundle } = useData();

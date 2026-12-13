@@ -94,10 +94,17 @@ CREATE TABLE IF NOT EXISTS bhav_actions (
 """
 
 
+_tables_ready = False
+
+
 def ensure_tables(conn):
+    global _tables_ready
+    if _tables_ready:  # once per process: the DDL round trip was on every chart request
+        return
     with conn.cursor() as cur:
         cur.execute(DDL)
     conn.commit()
+    _tables_ready = True
 
 
 def db_size_mb(conn):

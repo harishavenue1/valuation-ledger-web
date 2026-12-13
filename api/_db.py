@@ -15,7 +15,11 @@ Streamlit's rerun model plus a synchronous GitHub Contents API round
 trip per save, not the data being JSON-shaped.
 """
 import os
+import select
+import threading
+import time
 import psycopg2
+import psycopg2.extensions
 import psycopg2.extras
 
 _DDL = """
@@ -51,7 +55,49 @@ def bump():
     DB_VERSION[0] += 1
 
 
+# Opening a connection to the hosted database costs ~0.5 s, and every request (and each helper inside it) used to open its own. close() now keeps up to
+# POOL_MAX idle connections for reuse; one that has sat idle for POOL_IDLE_S, or whose server has hung up, is thrown away instead of handed out.
+POOL_MAX, POOL_IDLE_S = 4, 45
+_POOL = []  # [(connection, idle since)]
+_POOL_LOCK = threading.Lock()
+
+
+class _Pooled(psycopg2.extensions.connection):
+    def close(self):
+        try:
+            if not self.closed:
+                self.rollback()  # nothing is sent when no transaction is open
+                self.autocommit = False
+                with _POOL_LOCK:
+                    if any(c is self for c, _ in _POOL):
+                        return
+                    if len(_POOL) < POOL_MAX:
+                        _POOL.append((self, time.time()))
+                        return
+        except Exception:
+            pass
+        super().close()
+
+
+def _reuse():
+    while True:
+        with _POOL_LOCK:
+            if not _POOL:
+                return None
+            conn, since = _POOL.pop()
+        try:
+            # a readable socket on an idle connection means the server closed it (or sent an error)
+            if not conn.closed and time.time() - since < POOL_IDLE_S and not select.select([conn], [], [], 0)[0]:
+                return conn
+            psycopg2.extensions.connection.close(conn)
+        except Exception:
+            pass
+
+
 def get_conn():
+    conn = _reuse()
+    if conn is not None:
+        return conn
     url = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
     if not url:
         raise RuntimeError("DATABASE_URL (or POSTGRES_URL) env var is not set")
@@ -60,7 +106,7 @@ def get_conn():
     # still ends up encrypted against them — but it also lets a local
     # Postgres with no SSL configured work for `vercel dev`/local testing
     # without a separate connection string just for that case.
-    conn = psycopg2.connect(url, sslmode="prefer", connect_timeout=10)
+    conn = psycopg2.connect(url, sslmode="prefer", connect_timeout=10, connection_factory=_Pooled)
     global _schema_ready
     if not _schema_ready:
         with conn.cursor() as cur:
