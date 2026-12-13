@@ -127,13 +127,16 @@ export default function TechSummary() {
         <div className="text-slate-500 text-sm py-10 text-center border border-slate-200 rounded">No stock passes these cut-offs.</div>
       ) : (
         <>
-          <div className="overflow-x-auto lg:overflow-visible border border-slate-200 rounded mb-6">
+          <div className="overflow-x-auto lg:overflow-visible border border-slate-200 rounded mb-6 max-w-[900px]">
             <table className="w-full table-fixed text-xs min-w-[640px]">
+              {/* sized to what is in them, so a short sector name is not followed by a wide blank before its numbers */}
               <colgroup>
                 <col style={{ width: "4%" }} />
-                <col style={{ width: `${(96 * 2) / 7}%` }} />
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <col key={i} style={{ width: `${96 / 7}%` }} />
+                <col style={{ width: "26%" }} />
+                <col style={{ width: "10%" }} />
+                <col style={{ width: "30%" }} />
+                {[0, 1, 2].map((i) => (
+                  <col key={i} style={{ width: "10%" }} />
                 ))}
               </colgroup>
               <thead className="text-slate-500 lg:[&_th]:sticky lg:[&_th]:z-10 lg:[&_th]:top-[var(--head)] lg:[&_th]:shadow-[0_1px_0_0_rgba(100,116,139,0.35)]">
