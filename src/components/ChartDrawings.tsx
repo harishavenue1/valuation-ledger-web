@@ -392,7 +392,7 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
   // ---- coordinate helpers --------------------------------------------------
   function toPx(pt: Pt): { x: number; y: number } | null {
     if (!handle) return null;
-    const x = handle.chart.timeScale().logicalToCoordinate(tm.toL(pt.t) as never);
+    const x = xOf(tm.toL(pt.t));
     const y = handle.series.priceToCoordinate(pt.p);
     return x == null || y == null ? null : { x, y };
   }
@@ -642,7 +642,11 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
   const armed = tool !== "cursor";
 
   type XY = { x: number; y: number };
-  const xOf = (l: number) => handle!.chart.timeScale().logicalToCoordinate(l as never);
+  // A point drawn on one timeframe can fall between two bars of another (a day inside a week): it sits on the bar that contains it, as in TradingView.
+  // The library answers 0 (the chart's left edge) for anything but a whole bar number, which stretched rays and lines across the whole chart.
+  function xOf(l: number) {
+    return handle!.chart.timeScale().logicalToCoordinate(Math.floor(l + 1e-6) as never);
+  }
   const yOf = (p: number) => handle!.series.priceToCoordinate(p);
   const statLine = (p0: Pt, p1: Pt, withBars = true) => {
     const dp = p1.p - p0.p;
