@@ -1,3 +1,4 @@
+import { ChartLink } from "../components/ScreenerTable";
 import { useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useData } from "../App";
@@ -172,6 +173,8 @@ export default function Detail() {
       <div className="flex items-center gap-2 mb-1">
         <h1 className="text-xl font-semibold">{stock.name}</h1>
         <span className="text-slate-500 text-sm">({ticker})</span>
+        <ChartLink symbol={ticker} />
+        <a href={`https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(ticker)}&interval=W`} target="_blank" rel="noreferrer" className="text-xs text-slate-500 hover:text-indigo-600">TradingView ↗</a>
         <button onClick={refresh} disabled={busy} className="ml-auto text-xs px-2 py-1 rounded border border-slate-300 hover:border-slate-400 disabled:opacity-50">
           {busy ? "Refreshing…" : `🔄 Refresh ${ticker} now`}
         </button>

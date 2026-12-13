@@ -6498,6 +6498,7 @@ def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
     systems are weekly in the Pine script, so markers are weekly-only), "m"
     monthly (aggregated from the weekly series)."""
     base_tf = "w" if tf == "m" else tf
+    bse_only = False  # the prices are BSE's (the stock isn't on NSE, or NSE's series stopped): the page's TradingView button needs to know
     rows = _chart_fetch_weekly_bars(f"{symbol}.NS", "1d" if base_tf == "d" else "1wk")
     if rows is not None:
         rows = _chart_normalise_daily(rows) if base_tf == "d" else _chart_normalise_yahoo(rows)
@@ -6508,7 +6509,7 @@ def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
         if bo:
             bo = _chart_normalise_daily(bo) if base_tf == "d" else _chart_normalise_yahoo(bo)
             if bo and (rows is None or bo[-1][0] > rows[-1][0]):
-                rows = bo
+                rows, bse_only = bo, True
     elif len(rows) < (1200 if base_tf == "d" else 250):  # NSE history shorter than the 5 years asked for: BSE may go further back
         bo = _chart_fetch_weekly_bars(f"{symbol}.BO", "1d" if base_tf == "d" else "1wk")
         if bo:
@@ -6670,7 +6671,7 @@ def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
     levels.append({"key": "ath", "label": "ATH", "price": round(ath_price, 2), "date": ath_date})
 
     keep = CHART_RANGE_BARS.get(tf, CHART_RANGE_WEEKS).get(range_param, 260)
-    return {"bars": bars[-keep:], "levels": levels}
+    return {"bars": bars[-keep:], "levels": levels, "bse_only": bse_only}
 
 
 # ── turtleWealth ──────────────────────────────────────────────────────────
@@ -7541,7 +7542,7 @@ class handler(BaseHTTPRequestHandler):
             if chart is None:
                 send_json(self, 502, {"error": f"chart data fetch failed for {chart_symbol}"})
             else:
-                send_json(self, 200, {"symbol": chart_symbol.upper(), "range": range_param, "bars": chart["bars"], "levels": chart["levels"]})
+                send_json(self, 200, {"symbol": chart_symbol.upper(), "range": range_param, "bars": chart["bars"], "levels": chart["levels"], **({"exchange": "BSE"} if chart.get("bse_only") else {})})
             return
 
         # ?bhav_technicals=1 — the all-stocks technicals published by

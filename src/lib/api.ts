@@ -108,6 +108,7 @@ export interface ChartResponse {
   range: string;
   bars: ChartBar[];
   levels?: ChartLevel[];
+  exchange?: "BSE"; // set when the prices are BSE's (not on NSE)
 }
 
 // "Run now" queue — see api/run_requests.py for why this is a queue a

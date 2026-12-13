@@ -613,6 +613,16 @@ export default function PortfolioCharts() {
                   <span className="text-[16px] leading-none">{watchlist.set.has(symbol) ? "★" : "☆"}</span>
                   <span>{watchlist.set.has(symbol) ? "Watching" : "Watchlist"}</span>
                 </button>
+                <a
+                  // TradingView writes & and - as _ (M_M, BAJAJ_AUTO); a BSE-only stock drops its group suffix
+                  href={`https://www.tradingview.com/chart/?symbol=${data?.exchange === "BSE" ? "BSE" : "NSE"}%3A${encodeURIComponent((data?.exchange === "BSE" ? symbol.replace(/-[A-Z0-9]{1,2}$/, "") : symbol).replace(/[&-]/g, "_"))}&interval=${tf.toUpperCase()}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="h-8 px-2.5 rounded hover:bg-[#2a2e39] flex items-center text-[13px] text-[#d1d4dc] shrink-0"
+                  title={`Open ${symbol} on TradingView`}
+                >
+                  TradingView ↗
+                </a>
               </>
             )}
             <div className="ml-auto flex items-center gap-0.5 shrink-0">

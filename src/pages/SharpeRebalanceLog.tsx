@@ -1,3 +1,4 @@
+import { ChartLink } from "../components/ScreenerTable";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import ledger from "../data/sharpeLedger.json";
@@ -28,7 +29,7 @@ const short = (v: number) => (v >= 1e7 ? `₹${(v / 1e7).toFixed(2)} Cr` : v >= 
 const money = (v: number) => `${v < 0 ? "-" : ""}₹${Math.abs(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const tv = (sym: string) => `https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(sym)}`;
 const Sym = ({ s, rank }: { s: string; rank?: number | null }) => (
-  <a href={tv(s)} target="_blank" rel="noreferrer" className="inline-block mr-2 text-indigo-700 hover:underline">{s}{rank ? <span className="text-slate-400"> #{rank}</span> : null}</a>
+  <span className="inline-block mr-2 whitespace-nowrap"><a href={tv(s)} target="_blank" rel="noreferrer" className="text-indigo-700 hover:underline">{s}{rank ? <span className="text-slate-400"> #{rank}</span> : null}</a><ChartLink symbol={s} /></span>
 );
 
 function ActualCell({ date, saved, onSaved }: { date: string; saved?: Act; onSaved: (d: Record<string, Act>) => void }) {

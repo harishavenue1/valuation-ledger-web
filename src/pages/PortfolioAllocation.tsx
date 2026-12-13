@@ -757,7 +757,7 @@ export default function PortfolioAllocation() {
       // sized widths; the remaining 12 (all plain numeric/short cells)
       // stay equidistant among themselves.
       { key: "rank", label: "Rank", width: 3 },
-      { key: "symbol", label: "Symbol", align: "left", width: 9 },
+      { key: "symbol", label: "Symbol", align: "left", width: 10 },
       {
         // 2026-09-22 ("add a column for market cap (cr)") — ₹ Cr, same
         // top-ratios list every other field on this row's fetch already

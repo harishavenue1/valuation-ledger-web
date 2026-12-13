@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Stock } from "../lib/model";
 import { useData, useScreeners } from "../App";
-import { MethodologyNote, ScreenerLoading } from "../components/ScreenerTable";
+import { ChartLink, MethodologyNote, ScreenerLoading } from "../components/ScreenerTable";
 
 // Guidance Valuation (2026-11-15, "one simple table with FY27, FY28 guidance and its upside from the current price ... a tab for companies not held ... scan NIFTY750 for FY27 revenue guidance with a confident tone, and margins").
 // Rows: management guidance (sales growth or sales, margin) or the user's own inputs -> net profit -> EPS -> implied price at the 5-year median P/E (or the P/E the user entered) -> upside from today's price.
@@ -74,7 +74,7 @@ function Tbl({ cos, tab, onRemove }: { cos: Co[]; tab: "held" | "scan" | "mine";
             {rows.map(({ c, r, cells, epsGrowth, eps }) => {
               return (
                 <tr key={c.symbol} className="h-9 border-t border-slate-100 hover:bg-slate-50 align-middle">
-                  <td className="px-3 py-0 sticky left-0 bg-white z-10 whitespace-nowrap"><Link to={`/company/${c.symbol}`} className="font-medium text-indigo-700 hover:underline">{c.name}</Link>{onRemove && c.uid && <button onClick={() => onRemove(c.uid!)} className="ml-2 text-slate-300 hover:text-red-500" title="Remove this row">✕</button>}</td>
+                  <td className="px-3 py-0 sticky left-0 bg-white z-10 whitespace-nowrap"><Link to={`/company/${c.symbol}`} className="font-medium text-indigo-700 hover:underline">{c.name}</Link><ChartLink symbol={c.symbol} />{onRemove && c.uid && <button onClick={() => onRemove(c.uid!)} className="ml-2 text-slate-300 hover:text-red-500" title="Remove this row">✕</button>}</td>
                   <td className="text-center px-2 py-0 tabular-nums whitespace-nowrap"><a href={`https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(c.symbol)}`} target="_blank" rel="noreferrer" className="text-slate-700 hover:text-indigo-700 hover:underline" title="Open the chart on TradingView">₹{fmt(c.price)} ↗</a></td>
                   <td className="text-center px-2 py-0 tabular-nums whitespace-nowrap">{fmt(r.sales)} <span className={col(r.sales_cagr)}>{sgn(r.sales_cagr)}</span></td>
                   <td className="text-center px-2 py-0 tabular-nums">{fmt(r.opm, 0)}%{r.opm_assumed && <span className="text-amber-600" title="Margin not guided: last year's held"> *</span>}</td>

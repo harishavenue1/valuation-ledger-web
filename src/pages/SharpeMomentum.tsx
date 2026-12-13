@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useData, useScreeners } from "../App";
 import RunButton from "../components/RunButton";
-import { ScreenerLoading } from "../components/ScreenerTable";
+import { ChartLink, ScreenerLoading } from "../components/ScreenerTable";
 import { BLUE, Chart, Legend, ORANGE, Stat, ts } from "./Ratios";
 import backtest from "../data/sharpeMomentumBacktest.json";
 import RebalanceLog from "./SharpeRebalanceLog";
@@ -155,6 +155,7 @@ function Ranking({ entry, owned }: { entry: any; owned: Set<string> }) {
                   <td className="px-2 text-center tabular-nums text-slate-500">{r.rank}</td>
                   <td className="px-2 text-left whitespace-nowrap">
                     <a href={`https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(r.symbol)}`} target="_blank" rel="noreferrer" className="font-medium text-indigo-700 hover:underline" title={r.name}>{r.symbol} ↗</a>
+                    <ChartLink symbol={r.symbol} />
                     <span className="ml-1.5 text-[11px] text-slate-400 hidden xl:inline">{r.name.length > 26 ? r.name.slice(0, 25) + "…" : r.name}</span>
                   </td>
                   <td className="px-2 text-left text-xs text-slate-500 whitespace-nowrap max-w-[11rem] truncate" title={r.industry}>{r.industry}</td>
@@ -365,7 +366,7 @@ function HeldOnDay() {
           </thead>
           <tbody>{rows.map((p) => (
             <tr key={p.symbol} className="border-t border-slate-100 h-7 text-center">
-              <td className="font-medium"><a href={`https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(p.symbol)}`} target="_blank" rel="noreferrer" className="text-indigo-700 hover:underline" title={`${p.name}: open the chart on TradingView`}>{p.symbol} ↗</a></td><td className="text-slate-500">{day(p.entry_date!)}</td><td className="tabular-nums text-slate-500">{p.holding_days}</td>
+              <td className="font-medium"><a href={`https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(p.symbol)}`} target="_blank" rel="noreferrer" className="text-indigo-700 hover:underline" title={`${p.name}: open the chart on TradingView`}>{p.symbol} ↗</a><ChartLink symbol={p.symbol} /></td><td className="text-slate-500">{day(p.entry_date!)}</td><td className="tabular-nums text-slate-500">{p.holding_days}</td>
               <td className="tabular-nums text-slate-500">{inr(p.buy_value)}</td><td className="tabular-nums text-slate-500">{inr(p.unrealized_value)}</td>
               <td className={`tabular-nums ${p.pnl_pct >= 0 ? "text-emerald-600" : "text-red-600"}`}>{pctText(p.pnl_pct, 0)}</td><td className="tabular-nums">{p.weight_pct.toFixed(1)}%</td>
             </tr>))}

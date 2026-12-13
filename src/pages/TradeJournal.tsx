@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { fmt, fmtSigned } from "../lib/model";
-import { PriceLink } from "../components/ScreenerTable";
+import { ChartLink, PriceLink } from "../components/ScreenerTable";
 import { Check, Doc, Entry, InboxItem, NEAR_PCT, Review, Sell, alertHidden, buildBooks, ema33Level, isClosed, matchSale, stopLevel, stopState } from "../lib/journal";
 import { Fold } from "../components/Fold";
 
@@ -1299,6 +1299,7 @@ export default function TradeJournal() {
                   <td className="px-2 py-1.5 text-center tabular-nums text-slate-600">{e.date}</td>
                   <td className="px-2 py-1.5 font-medium">
                     {e.symbol}
+                    <ChartLink symbol={e.symbol} />
                     {ss === "hit" && <span className="ml-1 text-[10px] text-red-600">STOP HIT</span>}
                     {ss === "near" && <span className="ml-1 text-[10px] text-amber-700">near stop</span>}
                   </td>

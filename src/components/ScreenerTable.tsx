@@ -63,6 +63,26 @@ export function PriceLink({ symbol, value }: { symbol: string; value: any }) {
   );
 }
 
+// 📈 next to a stock's name -> our own Charts page, new tab (so the table keeps its sort and scroll). TradingView stays on the price.
+// Index codes (F&O rows) and placeholder rows have no stock chart, so they get none.
+const NO_CHART = new Set(["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "NIFTYNXT50"]);
+export function ChartLink({ symbol }: { symbol: string }) {
+  if (!symbol || symbol === "—" || /\s/.test(symbol) || NO_CHART.has(symbol)) return null;
+  return (
+    <a
+      href={`/portfolio-charts/${encodeURIComponent(symbol)}`}
+      target="_blank"
+      rel="noopener"
+      onClick={(e) => e.stopPropagation()}
+      className="ml-1 text-[11px] no-underline opacity-60 hover:opacity-100"
+      title={`Open ${symbol} on our Charts page`}
+      aria-label={`${symbol} chart`}
+    >
+      📈
+    </a>
+  );
+}
+
 // Symbol column -> Screener.in company page, new tab. Same pattern as
 // PriceLink's TradingView link (2026-09-05, "on the price we have
 // anyway trading view link, now can we put screener.in link to
@@ -231,6 +251,7 @@ export function GenericTable({
   hideFilters = false,
   // opt-in floor for the table's width in px: below it the table scrolls sideways instead of squeezing columns narrower than their headers (Blockbuster Results, 2026-11-04, "columns overlapping")
   minWidth,
+  noChart,
 }: {
   rows: Record<string, any>[];
   cols: Col[];
@@ -244,6 +265,7 @@ export function GenericTable({
   fullHeight?: boolean;
   hideFilters?: boolean;
   minWidth?: number;
+  noChart?: boolean; // no 📈 in the symbol cell (US tickers, or a page with its own chart column)
 }) {
   const [q, setQ] = useState("");
   const [sector, setSector] = useState(initialSector ?? "All");
@@ -455,6 +477,7 @@ export function GenericTable({
                           <button onClick={() => navigate(String(r.symbol))} className="hover:underline">
                             {r.symbol}
                           </button>
+                          {!noChart && <ChartLink symbol={sym} />}
                           <ScreenerInLink symbol={sym} />
                         </>
                       ) : c.render ? (

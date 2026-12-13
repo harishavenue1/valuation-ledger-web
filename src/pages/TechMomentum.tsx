@@ -15,7 +15,7 @@ const COLS: Col[] = (() => {
   const W: (Col & { w: number })[] = [
     { w: 7.5, key: "symbol", label: "Symbol", align: "left", render: (r) => (
       <a href={tv(r.symbol)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="font-medium text-indigo-700 hover:underline" title={`Open ${r.symbol} on TradingView`}>{r.symbol} ↗{r.mine ? <span className="ml-1 text-emerald-600" title="You hold it">●</span> : null}</a>) },
-    { w: 2.6, key: "chart", label: "Chart", title: "Open this stock in the Charts page, browsing the Tech + Mom list with the arrow keys", render: (r) => <Link to={`/portfolio-charts/${encodeURIComponent(r.symbol)}?list=techmom`} onClick={(e) => e.stopPropagation()} className="text-indigo-600 hover:underline">📈</Link> },
+    { w: 2.6, key: "chart", label: "Chart", title: "Open this stock in the Charts page, browsing the Tech + Mom list with the arrow keys", render: (r) => <Link to={`/portfolio-charts/${encodeURIComponent(r.symbol)}?list=techmom`} onClick={(e) => e.stopPropagation()} target="_blank" className="text-indigo-600 hover:underline">📈</Link> },
     { w: 11, key: "name", label: "Name", align: "left" },
     { w: 8, key: "sector", label: "Sector", align: "left" },
     { w: 5, key: "price", label: "Price", title: "Last close (the date of the momentum ranking); click to open the chart on TradingView", render: (r) => <PriceLink symbol={r.symbol} value={r.price} /> },
@@ -73,7 +73,7 @@ export default function TechMomentum() {
           </button>
         ))}
       </div>
-      <GenericTable rows={rows} cols={COLS} navigate={navigate} minWidth={1200} fullHeight emptyMessage="No momentum stocks yet: run the ranking on the Momentum page first." />
+      <GenericTable rows={rows} cols={COLS} navigate={navigate} minWidth={1200} fullHeight noChart emptyMessage="No momentum stocks yet: run the ranking on the Momentum page first." />
     </div>
   );
 }

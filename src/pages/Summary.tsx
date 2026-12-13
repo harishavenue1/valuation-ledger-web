@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useData } from "../App";
 import { api } from "../lib/api";
 import { bulkAddCompanies } from "../lib/bulkAdd";
-import { WatchlistStar } from "../components/ScreenerTable";
+import { ChartLink, WatchlistStar } from "../components/ScreenerTable";
 import { useWatchlist } from "../lib/useWatchlist";
 import {
   Stock,
@@ -209,6 +209,7 @@ function Section({
                       <button onClick={() => navigate(`/company/${row.ticker}`)} className="font-medium text-indigo-700 hover:underline text-left truncate min-w-0">
                         {row.stock.name}
                       </button>
+                      <span className="shrink-0"><ChartLink symbol={row.ticker} /></span>
                       {row.stale && <span className="text-amber-600 text-[10px] shrink-0">⚠️</span>}
                     </div>
                   </td>

@@ -48,7 +48,7 @@ const dashOr = (v: any, f: (n: number) => React.ReactNode) => (v === null || v =
 const NUM_W = 5.8;
 const BASE_COLS: Col[] = [
   { key: "rank", label: "Rank", width: 3 },
-  { key: "symbol", label: "Symbol", align: "left", width: 11 },
+  { key: "symbol", label: "Symbol", align: "left", width: 12 },
   { key: "sector", label: "Sector", align: "left", width: 10 },
   { key: "market_cap_cr", label: "Market Cap (Cr)", width: NUM_W, render: (r) => dashOr(r.market_cap_cr, (v) => `₹${fmtNum(v, 0)} Cr`) },
   {

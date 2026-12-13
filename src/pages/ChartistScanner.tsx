@@ -12,8 +12,7 @@ import { useWatchlist } from "../lib/useWatchlist";
     // 25 columns: short headers (full name on hover) and a weight per column, normalised to 100% below; the table has a minimum width (see minWidth on the GenericTable) so it scrolls sideways instead of overlapping headers
 export const COLS: Col[] = ((): Col[] => {
       const W: (Col & { w: number })[] = [
-        { w: 9.5, key: "symbol", label: "Symbol", align: "left" },
-        { w: 10.5, key: "name", label: "Name", align: "left" },
+        { w: 10.5, key: "symbol", label: "Symbol", align: "left" },
         { w: 7.5, key: "sector", label: "Sector", align: "left" },
         { w: 4.6, key: "price", label: "Price", render: (r) => <PriceLink symbol={r.symbol} value={r.price} /> },
         { w: 4, key: "rs_3m", label: "RS 3M", title: "His RS: percentile (1-99) of the 3-month return among the NSE 750", render: (r) => <span className={`font-semibold ${rsTone(r.rs_3m)}`}>{r.rs_3m}</span> },
