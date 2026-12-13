@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Stock } from "../lib/model";
 import { useData, useScreeners } from "../App";
@@ -29,7 +29,7 @@ function peFor(c: Co, r: Row, key: PeKey): { pe: number | null; fallback: boolea
 
 const COLS: [PeKey, string][] = [["peg", "P/E = EPS growth"], ["min", "Min (3Y)"], ["med", "Median (3Y)"], ["max", "Max (3Y)"], ["cur", "Current"]];
 
-function Tbl({ cos, tab, onRemove }: { cos: Co[]; tab: "held" | "scan" | "mine"; onRemove?: (uid: string) => void }) {
+function Tbl({ cos, tab, onEdit, onRemove, editing }: { cos: Co[]; tab: "held" | "scan" | "mine"; onEdit?: (uid: string) => void; onRemove?: (uid: string) => void; editing?: string | null }) {
   const [lowGuide, setLowGuide] = useState(false);
   const fys = useMemo(() => Array.from(new Set(cos.flatMap((c) => c.rows.map((x) => x.fy)))).sort(), [cos]);
   const [fy, setFy] = useState<string>(fys.includes("Mar 2027") ? "Mar 2027" : fys[0] ?? "Mar 2027");
@@ -73,8 +73,8 @@ function Tbl({ cos, tab, onRemove }: { cos: Co[]; tab: "held" | "scan" | "mine";
           <tbody>
             {rows.map(({ c, r, cells, epsGrowth, eps }) => {
               return (
-                <tr key={c.symbol} className="h-9 border-t border-slate-100 hover:bg-slate-50 align-middle">
-                  <td className="px-3 py-0 sticky left-0 bg-white z-10 whitespace-nowrap"><Link to={`/company/${c.symbol}`} className="font-medium text-indigo-700 hover:underline">{c.name}</Link><ChartLink symbol={c.symbol} />{onRemove && c.uid && <button onClick={() => onRemove(c.uid!)} className="ml-2 text-slate-300 hover:text-red-500" title="Remove this row">✕</button>}</td>
+                <tr key={c.uid ?? c.symbol} className={`h-9 border-t border-slate-100 hover:bg-slate-50 align-middle ${c.uid && c.uid === editing ? "bg-indigo-50" : ""}`}>
+                  <td className="px-3 py-0 sticky left-0 bg-white z-10 whitespace-nowrap"><Link to={`/company/${c.symbol}`} className="font-medium text-indigo-700 hover:underline">{c.name}</Link><ChartLink symbol={c.symbol} /></td>
                   <td className="text-center px-2 py-0 tabular-nums whitespace-nowrap"><a href={`https://www.tradingview.com/chart/?symbol=NSE%3A${encodeURIComponent(c.symbol)}`} target="_blank" rel="noreferrer" className="text-slate-700 hover:text-indigo-700 hover:underline" title="Open the chart on TradingView">₹{fmt(c.price)} ↗</a></td>
                   <td className="text-center px-2 py-0 tabular-nums whitespace-nowrap">{fmt(r.sales)} <span className={col(r.sales_cagr)}>{sgn(r.sales_cagr)}</span></td>
                   <td className="text-center px-2 py-0 tabular-nums">{fmt(r.opm, 0)}%{r.opm_assumed && <span className="text-amber-600" title="Margin not guided: last year's held"> *</span>}</td>
@@ -88,7 +88,11 @@ function Tbl({ cos, tab, onRemove }: { cos: Co[]; tab: "held" | "scan" | "mine";
                   ))}
                   <td className="px-3 py-0 text-[12px] leading-none whitespace-nowrap">
                     {r.basis === "user" ? (
-                      <a href={r.source_url ?? "#"} target="_blank" rel="noreferrer" className="px-2 py-[3px] rounded-full border border-slate-300 bg-slate-50 text-slate-600 hover:border-slate-400" title="Your own inputs; the link opens the company's Screener page">your input ↗</a>
+                      <span className="inline-flex items-center gap-1.5 leading-none">
+                        <a href={r.source_url ?? "#"} target="_blank" rel="noreferrer" className="px-2 py-[3px] rounded-full border border-slate-300 bg-slate-50 text-slate-600 hover:border-slate-400" title="Your own inputs; the link opens the company's Screener page">your input ↗</a>
+                        {onEdit && c.uid && <button onClick={() => onEdit(c.uid!)} aria-label={`Edit your inputs for ${c.name}`} title="Edit these inputs" className="w-6 h-6 shrink-0 rounded border border-slate-300 text-slate-500 hover:border-indigo-500 hover:text-indigo-600">✎</button>}
+                        {onRemove && c.uid && <button onClick={() => onRemove(c.uid!)} aria-label={`Remove your row for ${c.name}`} title="Remove this row" className="w-6 h-6 shrink-0 rounded border border-slate-300 text-slate-500 hover:border-red-400 hover:text-red-500">✕</button>}
+                      </span>
                     ) : (
                       <span className="inline-flex items-center gap-1.5 leading-none">
                         <a href={r.source_url ? (r.source_page ? `${r.source_url}#page=${r.source_page}` : r.source_url) : "#"} target="_blank" rel="noreferrer" className="px-2 py-[3px] rounded-full border border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100" title={`${r.call ?? ""} concall transcript${r.source_page ? `, page ${r.source_page}` : ""}. ${(r.quotes ?? []).join("  |  ")}`}>concall{r.call ? ` ${r.call.replace("-", " ")}` : ""}{r.quote_verified ? " ✓" : ""} ↗</a>
@@ -145,26 +149,41 @@ function MyTab({ stocks }: { stocks: Record<string, Stock> }) {
   const hit = useMemo(() => { const t = q.trim().toLowerCase(); return t ? names.find((x) => x.ticker.toLowerCase() === t || x.name.toLowerCase() === t) ?? null : null; }, [q, names]);
   const ph = hit?.pe_history;
   const num = (v: string) => (v.trim() === "" || isNaN(Number(v)) ? undefined : Number(v));
+  const [editing, setEditing] = useState<string | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const salesRef = useRef<HTMLInputElement>(null);
+  const clearForm = () => { setEditing(null); setSales(""); setOpm(""); setNp(""); };
   const add = () => {
     if (!hit || num(sales) == null) return;
-    const e: Entry = { id: `${hit.ticker}-${fy}-${Date.now()}`, ticker: hit.ticker, fy, mode, sales: num(sales), opm: num(opm), np: num(np) };
-    const n = [...list, e]; setList(n); saveMine(n); setSales(""); setOpm(""); setNp("");
+    const e: Entry = { id: editing ?? `${hit.ticker}-${fy}-${Date.now()}`, ticker: hit.ticker, fy, mode, sales: num(sales), opm: num(opm), np: num(np) };
+    const n = editing ? list.map((x) => (x.id === editing ? e : x)) : [...list, e];
+    setList(n); saveMine(n); clearForm();
+    if (editing) setQ("");
   };
-  const remove = (id: string) => { const n = list.filter((x) => x.id !== id); setList(n); saveMine(n); };
+  const edit = (id: string) => {
+    const e = list.find((x) => x.id === id);
+    if (!e) return;
+    const back = (v: number | undefined) => (v == null ? "" : String(v));
+    setEditing(id); setQ(e.ticker); setFy(e.fy); setMode(e.mode); setSales(back(e.sales)); setOpm(back(e.opm)); setNp(back(e.np));
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    salesRef.current?.focus({ preventScroll: true });
+  };
+  const remove = (id: string) => { const n = list.filter((x) => x.id !== id); setList(n); saveMine(n); if (id === editing) { clearForm(); setQ(""); } };
   const cos = useMemo(() => list.map((e) => (stocks[e.ticker] ? coFromStock(stocks[e.ticker], e) : null)).filter((c): c is Co => c != null), [list, stocks]);
   const inp = "border border-slate-300 rounded px-2 py-0 text-sm bg-white";
   return (
     <div>
-      <div className="rounded-lg border border-slate-200 bg-white p-3 mb-3">
+      <div ref={formRef} className={`rounded-lg border bg-white p-3 mb-3 ${editing ? "border-indigo-500" : "border-slate-200"}`} onKeyDown={(e) => { if (e.key === "Enter") add(); if (e.key === "Escape" && editing) { clearForm(); setQ(""); } }}>
         <div className="flex flex-wrap items-end gap-3 text-xs">
           <label className="text-slate-500">Company<input list="gv-co" value={q} onChange={(e) => setQ(e.target.value)} placeholder="name or ticker" className={`${inp} block w-56 mt-0.5`} /></label>
           <datalist id="gv-co">{names.map((x) => <option key={x.ticker} value={x.ticker}>{x.name}</option>)}</datalist>
           <label className="text-slate-500">FY<select value={fy} onChange={(e) => setFy(Number(e.target.value))} className={`${inp} block mt-0.5`}>{[2027, 2028, 2029, 2030].map((y) => <option key={y} value={y}>FY{String(y).slice(-2)}</option>)}</select></label>
           <label className="text-slate-500"><select value={mode} onChange={(e) => setMode(e.target.value as "cr" | "growth")} className="border-0 bg-transparent text-xs text-slate-500 p-0"><option value="growth">Sales growth %</option><option value="cr">Sales ₹ Cr</option></select>
-            <input value={sales} onChange={(e) => setSales(e.target.value)} placeholder={mode === "growth" ? "e.g. 25" : "e.g. 1800"} className={`${inp} block w-28 mt-0.5`} /></label>
+            <input ref={salesRef} value={sales} onChange={(e) => setSales(e.target.value)} placeholder={mode === "growth" ? "e.g. 25" : "e.g. 1800"} className={`${inp} block w-28 mt-0.5`} /></label>
           <label className="text-slate-500">OPM % <span className="text-slate-300">(optional)</span><input value={opm} onChange={(e) => setOpm(e.target.value)} placeholder="last year's" className={`${inp} block w-24 mt-0.5`} /></label>
           <label className="text-slate-500">Net profit ₹ Cr <span className="text-slate-300">(optional)</span><input value={np} onChange={(e) => setNp(e.target.value)} placeholder="estimated" className={`${inp} block w-28 mt-0.5`} /></label>
-          <button onClick={add} disabled={!hit || num(sales) == null} className="px-3 py-1.5 rounded bg-indigo-600 text-white text-sm disabled:opacity-40">Add row</button>
+          <button onClick={add} onKeyDown={(e) => e.stopPropagation()} disabled={!hit || num(sales) == null} className="px-3 py-1.5 rounded bg-indigo-600 text-white text-sm disabled:opacity-40">{editing ? "Save changes" : "Add row"}</button>
+          {editing && <button onClick={() => { clearForm(); setQ(""); }} onKeyDown={(e) => e.stopPropagation()} className="px-3 py-1.5 rounded border border-slate-300 text-slate-600 text-sm hover:border-slate-400">Cancel</button>}
         </div>
         {q.trim() && !hit && <div className="text-xs text-amber-700 mt-2">No company called “{q.trim()}” in this app yet. Add it from the Companies page first, and it will appear in this list.</div>}
         {hit && (
@@ -175,7 +194,7 @@ function MyTab({ stocks }: { stocks: Record<string, Stock> }) {
         )}
         <div className="text-[11px] text-slate-400 mt-2">Sales growth is applied to the last full year; leave OPM and net profit blank to hold last year's margin and rebuild profit from last year's depreciation, interest, other income and tax. Rows are saved in this browser.</div>
       </div>
-      {cos.length ? <Tbl cos={cos} tab="mine" onRemove={remove} /> : <div className="text-sm text-slate-500">No rows yet. Pick a company above, choose the year, enter the sales view and press Add row.</div>}
+      {cos.length ? <Tbl cos={cos} tab="mine" onEdit={edit} onRemove={remove} editing={editing} /> : <div className="text-sm text-slate-500">No rows yet. Pick a company above, choose the year, enter the sales view and press Add row.</div>}
     </div>
   );
 }
