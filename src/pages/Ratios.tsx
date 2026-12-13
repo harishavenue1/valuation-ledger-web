@@ -351,8 +351,8 @@ function RatioSection({ sec, byId, from, children }: { sec: Section; byId: Map<s
 
 // ---- Divergence tab: RSI(14) divergence of each sector index ÷ Nifty 50 (computed by api/_ratios.py), one card per sector with the swings marked
 type Pt3 = [string, number, number]; // date, ratio, RSI
-interface Diverge { type: "bear" | "bull"; gap: number; forming: boolean; from: Pt3; to: Pt3 }
-interface Side { type: "bear" | "bull" | null; rsi: number; gap?: number; forming?: boolean; from?: Pt3; to?: Pt3; all?: Diverge[]; series?: Pt3[]; hi?: Pt3 | null; lo?: Pt3 | null }
+interface Diverge { type: "bear" | "bull"; gap: number; forming: boolean; from: Pt3; to: Pt3; broken?: boolean; ago?: number; since?: number }
+interface Side { type: "bear" | "bull" | null; rsi: number; gap?: number; forming?: boolean; from?: Pt3; to?: Pt3; ago?: number; since?: number; all?: Diverge[]; series?: Pt3[]; hi?: Pt3 | null; lo?: Pt3 | null }
 interface DivRow { symbol: string; sector: string; tv: string; d: Side | null; w: Side | null }
 type Frame = "w" | "d";
 const BEAR = "#dc2626", BULL = "#059669";
@@ -368,10 +368,12 @@ function divergenceView(r: DivRow, frame: Frame, chg: number | null | undefined)
   const name = frame === "w" ? "Weekly" : "Daily", otherName = frame === "w" ? "Daily" : "Weekly";
   const last = side.all?.[side.all.length - 1];
   const points: string[] = [];
-  if (side.type) points.push(signalText(side as Diverge));
-  else {
-    points.push(`No ${name.toLowerCase()} swing in the last ${frame === "w" ? "4 weeks" : "2 weeks"} disagrees with RSI.`);
-    if (last) points.push(`Last one seen: ${kindName(last.type).toLowerCase()}, ${longDay(last.from[0])} to ${longDay(last.to[0])}.`);
+  if (side.type) {
+    points.push(signalText(side as Diverge));
+    if (side.ago != null && side.since != null) points.push(`Second swing ${side.ago} ${frame === "w" ? "week" : "day"}${side.ago === 1 ? "" : "s"} ago; the ratio is ${side.since > 0 ? "+" : ""}${side.since}% from it now.`);
+  } else {
+    points.push(`No ${name.toLowerCase()} divergence is still standing.`);
+    if (last) points.push(`Last one seen: ${kindName(last.type).toLowerCase()}, ${longDay(last.from[0])} to ${longDay(last.to[0])}${last.broken ? ", cancelled since" : ""}.`);
   }
   points.push(`${otherName}: ${other?.type ? `${kindName(other.type).toLowerCase()} divergence (${strength(other)})` : "no divergence"}.`);
   if (chg != null) points.push(`${chg >= 0 ? "Ahead of" : "Behind"} the Nifty 50 by ${Math.abs(chg)}% over 30 days.`);
@@ -385,8 +387,8 @@ function divergenceView(r: DivRow, frame: Frame, chg: number | null | undefined)
     label: side.type ? `${kindName(side.type)} divergence` : `No ${name.toLowerCase()} divergence`,
     tone: side.type === "bear" ? "down" : side.type === "bull" ? "up" : "flat",
     points,
-    watch: side.type === "bear" ? "The sector's lead is losing momentum. It is cancelled if the ratio makes another high with a stronger RSI."
-      : side.type === "bull" ? "The sector's lag is losing momentum, which is not yet a turn. It is cancelled by another low with a weaker RSI."
+    watch: side.type === "bear" ? `The sector's lead is losing momentum. Cancelled if the ratio closes above ${fine(side.to![1])}.`
+      : side.type === "bull" ? `The sector's lag is losing momentum, which is not yet a turn. Cancelled if the ratio closes below ${fine(side.to![1])}.`
       : watch.length ? `${watch.join("; ")}.`.replace(/^b/, "B") : undefined,
   };
 }
@@ -434,7 +436,8 @@ function DivergenceSection({ data, rows }: { data: { rows: DivRow[]; as_of: stri
       <h2 className="text-sm font-semibold text-slate-700">RSI divergence: each sector ÷ Nifty 50</h2>
       <p className="text-xs text-slate-500 mb-2">
         <b>Bearish</b>: the ratio made a higher swing high than the one before, but RSI made a lower one. <b>Bullish</b>: a lower swing low with a higher RSI. Lines on the
-        charts mark every one in the period shown (dashed = still forming); the label beside a chart is about the current one. RSI gaps under 2 points are ignored. Data to{" "}
+        charts mark every one in the period shown (dashed = still forming); the label beside a chart is about the current one, which stands until the ratio closes beyond its
+        second swing (for up to 3 months on weekly, 5 weeks on daily). RSI gaps under 2 points are ignored. Data to{" "}
         {data.as_of ? shortDay(data.as_of) : "—"}.
       </p>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-3 text-xs text-slate-500">

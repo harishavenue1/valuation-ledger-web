@@ -220,8 +220,8 @@ def _divergence(s, k, recent, look, keep):
     """Regular RSI divergences on a series of closes, plus what the page needs to draw them.
     A swing high (low) is the highest (lowest) close within k bars either side. Bearish: a higher swing high than the one before it, with a lower RSI.
     Bullish: a lower swing low with a higher RSI. The newer swing may still be forming (fewer than k bars after it); the older one is at most `look`
-    bars before it. The CURRENT signal (type/from/to) must have its newer swing within the last `recent` bars; `all` holds every one inside the
-    last `keep` bars, for the chart's mark-up."""
+    bars before it. A divergence stays CURRENT (type/from/to) until the series closes beyond its newer swing, for at most `recent` bars after that
+    swing; `all` holds every one inside the last `keep` bars, for the chart's mark-up."""
     s = s.dropna()
     if len(s) < 60:
         return None
@@ -236,7 +236,7 @@ def _divergence(s, k, recent, look, keep):
         forming = [i for i in range(n - k, n) if x[i] == x[i - k:].max()]
         swings["hi" if kind == "bear" else "lo"] = point(pivots[-1]) if pivots else None
         ends = [(i, False) for i in pivots] + ([(forming[-1], True)] if forming else [])
-        for j, (p2, is_forming) in enumerate(ends):
+        for p2, is_forming in ends:
             earlier = [i for i in pivots if p2 - look <= i < p2 - k]
             if not earlier:
                 continue
@@ -244,11 +244,12 @@ def _divergence(s, k, recent, look, keep):
             gap = float(sign * (r.iloc[p1] - r.iloc[p2]))
             if not (x[p2] > x[p1] and gap >= 2):
                 continue
-            item = {"type": kind, "gap": round(gap, 1), "forming": is_forming, "from": point(p1), "to": point(p2)}
+            broken = bool((x[p2 + 1:] > x[p2]).any())
+            item = {"type": kind, "gap": round(gap, 1), "forming": is_forming, "from": point(p1), "to": point(p2),
+                    "broken": broken, "ago": n - 1 - p2, "since": round(float(v[-1] / v[p2] - 1) * 100, 1)}
             if p1 >= start:
                 found.append(item)
-            # only the newest swing can be current: a later swing that no longer diverges cancels an older signal
-            if j == len(ends) - 1 and n - 1 - p2 <= recent and (current is None or p2 > current[0]):
+            if not broken and n - 1 - p2 <= recent and (current is None or p2 > current[0]):
                 current = (p2, item)
     out = current[1] if current else {"type": None}
     series = [[s.index[i].date().isoformat(), round(float(v[i]), 5), round(float(r.iloc[i]), 1)] for i in range(start, n) if r.iloc[i] == r.iloc[i]]
@@ -352,8 +353,8 @@ def build(budget_s=60):
     dcol = lambda label: pd.Series([daily[d].get(label) for d in ddays], index=didx, dtype="float64")
     divergence = []
     for key, short, label, sym in SECTORS:
-        d = _divergence(dcol(label) / dcol("Nifty 50"), k=5, recent=10, look=90, keep=130)  # newer swing within 2 weeks; 6 months charted
-        w = _divergence(col(label, 0) / n50, k=3, recent=4, look=40, keep=60)  # within a month; a bit over a year charted
+        d = _divergence(dcol(label) / dcol("Nifty 50"), k=5, recent=25, look=90, keep=130)  # stays current up to 5 weeks; 6 months charted
+        w = _divergence(col(label, 0) / n50, k=3, recent=13, look=40, keep=60)  # stays current up to 3 months; a bit over a year charted
         if d or w:
             divergence.append({"symbol": key, "sector": short, "tv": f"NSE:{sym}/NSE:NIFTY", "d": d, "w": w})
     blocks = []
