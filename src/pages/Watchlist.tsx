@@ -4,7 +4,6 @@ import { useData, useScreeners } from "../App";
 import { api } from "../lib/api";
 import { bulkAddCompanies } from "../lib/bulkAdd";
 import { Col, GenericTable, ScreenerLoading, Signed, fmtNum } from "../components/ScreenerTable";
-import { ZONES, proximityBucketFor } from "../lib/athZones";
 import { useWatchlist } from "../lib/useWatchlist";
 
 // 2026-09-13 ("can we add one more column to see where the stock lies
@@ -46,30 +45,11 @@ function MomentumTags({ tags }: { tags: string[] }) {
 // Technicals uses), so every watchlisted NSE stock has them.
 const DASH = <span className="text-slate-300">—</span>;
 const dashOr = (v: any, f: (n: number) => React.ReactNode) => (v === null || v === undefined || v === "" ? DASH : f(v as number));
-const NUM_W = 6.63;
+const NUM_W = 5.8;
 const BASE_COLS: Col[] = [
   { key: "rank", label: "Rank", width: 3 },
-  { key: "symbol", label: "Symbol", align: "left", width: 9 },
-  {
-    key: "ath_zone",
-    label: "Zone",
-    width: 3,
-    align: "center",
-    render: (r) => {
-      const z = ZONES.find((x) => x.label === proximityBucketFor(r.pct_from_ath));
-      if (!z || !z.letter) return <span className="text-slate-300">–</span>;
-      return (
-        <span
-          className="inline-block w-5 h-5 leading-5 rounded text-[11px] font-bold text-center"
-          style={{ background: z.badge.bg, color: z.badge.fg }}
-          title={`${z.title} (${typeof r.pct_from_ath === "number" ? r.pct_from_ath.toFixed(1) + "%" : "n/a"} from ATH)`}
-        >
-          {z.letter}
-        </span>
-      );
-    },
-  },
-  { key: "sector", label: "Sector", align: "left", width: 5 },
+  { key: "symbol", label: "Symbol", align: "left", width: 11 },
+  { key: "sector", label: "Sector", align: "left", width: 10 },
   { key: "market_cap_cr", label: "Market Cap (Cr)", width: NUM_W, render: (r) => dashOr(r.market_cap_cr, (v) => `₹${fmtNum(v, 0)} Cr`) },
   {
     key: "price",
@@ -332,15 +312,6 @@ export default function Watchlist() {
   const [search, setSearch] = useState("");
   const [openMap, setOpenMap] = useState<Record<string, boolean>>(() => Object.fromEntries(GROUPS.map((g) => [g.key, g.open])));
 
-  function setGroup(symbol: string, group: string | null) {
-    const prev = bundle.watchlist.groups ?? {};
-    const next = { ...prev };
-    if (group === null) delete next[symbol];
-    else next[symbol] = group;
-    setBundle((b) => ({ ...b, watchlist: { ...b.watchlist, groups: next } }));
-    api.setWatchlistGroup(symbol, group).catch(() => setBundle((b) => ({ ...b, watchlist: { ...b.watchlist, groups: prev } })));
-  }
-
   const extra: Col[] = [
     { key: "rs_3m_tech", label: "RS 3M", width: NUM_W, title: "The Technical page's RS: percentile (1-99) of the 3-month return among the NSE 750", render: (r) => dashOr(r.rs_3m_tech, (v) => <span className={`font-semibold ${v >= 80 ? "text-emerald-600" : v < 50 ? "text-red-500" : ""}`}>{v}</span>) },
     { key: "mom_rank", label: "Mom #", width: NUM_W, title: "Rank on the Sharpe Momentum page (12-month return ÷ volatility); a dash = not ranked there", render: (r) => dashOr(r.mom_rank, (v) => <span className="font-semibold">{v}</span>) },
@@ -350,26 +321,6 @@ export default function Watchlist() {
     ...BASE_COLS.slice(0, sectorAt),
     ...extra,
     ...BASE_COLS.slice(sectorAt),
-    {
-      key: "group",
-      label: "Group",
-      width: 7,
-      render: (r) => (
-        <select
-          value={manualGroups[r.symbol] && GROUP_KEYS.includes(manualGroups[r.symbol]) ? manualGroups[r.symbol] : "auto"}
-          onClick={(e) => e.stopPropagation()}
-          onChange={(e) => setGroup(String(r.symbol), e.target.value === "auto" ? null : e.target.value)}
-          className="border border-slate-300 rounded px-1 py-0.5 text-xs text-slate-700 bg-white max-w-full"
-        >
-          <option value="auto">Auto ({autoGroup(r)})</option>
-          {GROUPS.map((g) => (
-            <option key={g.key} value={g.key}>
-              {g.key}
-            </option>
-          ))}
-        </select>
-      ),
-    },
   ];
 
   const needle = search.trim().toLowerCase();
