@@ -294,6 +294,8 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
   }, [drawKey]);
 
   // ---- redraw whenever the chart pans, zooms or rescales ------------------
+  const drawnRef = useRef(false);
+  drawnRef.current = items.length > 0 || !!draft || !!measure || !!editing;
   useEffect(() => {
     if (!handle || bars.length === 0) return;
     let raf = 0;
@@ -305,7 +307,7 @@ export default function ChartDrawings({ handle, drawKey, bars }: { handle: Chart
       const sig = `${vr?.from}|${vr?.to}|${handle.series.priceToCoordinate(ref)}|${handle.series.priceToCoordinate(ref * 2)}|${ts.width()}|${handle.container.clientHeight}`;
       if (sig !== last) {
         last = sig;
-        setTick((x) => x + 1);
+        if (drawnRef.current) setTick((x) => x + 1); // nothing drawn = nothing to move: don't re-render React on every zoom frame
       }
       raf = requestAnimationFrame(loop);
     };

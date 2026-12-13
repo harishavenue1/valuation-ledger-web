@@ -573,25 +573,41 @@ export default function CandlestickChart({
     resizeObserver.observe(container);
 
     // wheel / trackpad-pinch zoom anchored at the right edge: changing the bar
-    // spacing alone leaves the right offset (and so the latest bar) in place
+    // spacing alone leaves the right offset (and so the latest bar) in place.
+    // Wheel events only move a TARGET spacing; the chart glides to it one
+    // animation frame at a time (a mouse notch would otherwise jump ~20%).
+    let zoomTo: number | null = null;
+    let zoomAt = 0;
+    let zoomRaf = 0;
+    function glide() {
+      zoomRaf = 0;
+      if (!chart || zoomTo === null) return;
+      zoomAt = Math.abs(Math.log(zoomTo / zoomAt)) < 0.004 ? zoomTo : zoomAt * Math.pow(zoomTo / zoomAt, 0.3);
+      chart.timeScale().applyOptions({ barSpacing: zoomAt });
+      if (zoomAt === zoomTo) zoomTo = null;
+      else zoomRaf = requestAnimationFrame(glide);
+    }
     function onWheel(e: WheelEvent) {
       if (!chart) return;
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; // horizontal pan is the library's
       e.preventDefault();
+      e.stopPropagation(); // or the library pans by the gesture's small sideways drift while we zoom
       const ts = chart.timeScale();
       const vr = ts.getVisibleLogicalRange();
       if (!vr || ts.width() <= 0) return;
-      const spacing = ts.width() / (vr.to - vr.from + 1); // current px per bar (options().barSpacing goes stale after a range set)
-      const next = Math.min(120, Math.max(1, spacing * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015))));
-      ts.applyOptions({ barSpacing: next });
+      if (zoomTo === null) zoomAt = ts.width() / (vr.to - vr.from + 1); // current px per bar (options().barSpacing goes stale after a range set)
+      const dy = Math.max(-120, Math.min(120, e.deltaY * (e.deltaMode === 1 ? 16 : 1)));
+      zoomTo = Math.min(120, Math.max(1, (zoomTo ?? zoomAt) * Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.002))));
+      if (!zoomRaf) zoomRaf = requestAnimationFrame(glide);
     }
-    container.addEventListener("wheel", onWheel, { passive: false });
+    container.addEventListener("wheel", onWheel, { passive: false, capture: true }); // capture: before the library's own wheel handler
 
     return () => {
       const vr = chart?.timeScale().getVisibleLogicalRange();
       if (vr && bars.length > 0) savedView.current = { sig: `${bars[0].date}|${bars.length}|${bars[bars.length - 1].date}`, from: vr.from, to: vr.to };
       resizeObserver.disconnect();
-      container.removeEventListener("wheel", onWheel);
+      cancelAnimationFrame(zoomRaf);
+      container.removeEventListener("wheel", onWheel, { capture: true });
       chart?.remove();
       setHandle(null);
     };
