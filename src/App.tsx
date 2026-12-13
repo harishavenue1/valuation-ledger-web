@@ -16,6 +16,7 @@ const PortfolioAllocation = lazy(() => import("./pages/PortfolioAllocation"));
 import { JournalNavBadge } from "./lib/journal";
 const TradeJournal = lazy(() => import("./pages/TradeJournal"));
 const Watchlist = lazy(() => import("./pages/Watchlist"));
+const TechSummary = lazy(() => import("./pages/TechSummary"));
 const Settings = lazy(() => import("./pages/Settings"));
 
 // Status of an in-flight/last "Run now" click for a cloud screener
@@ -194,6 +195,9 @@ export default function App() {
               <NavLink to="/chartist-rs-scanner" className={({ isActive }) => navClass(isActive)}>
                 📊 Technical
               </NavLink>
+              <NavLink to="/technical-summary" className={({ isActive }) => navClass(isActive)}>
+                📋 Tech Summary
+              </NavLink>
               <NavLink to="/buy-trigger" className={({ isActive }) => navClass(isActive)}>
                 🔔 Buy Trigger
               </NavLink>
@@ -251,7 +255,7 @@ export default function App() {
             <Route path="/portfolio-charts/:symbol" element={<PortfolioCharts />} />
             <Route path="/charts" element={<Navigate to="/portfolio-charts" replace />} />
             <Route path="/guidance-valuation" element={<GuidanceValuation />} />
-            <Route path="/technical-summary" element={<Navigate to="/chartist-rs-scanner" replace />} />
+            <Route path="/technical-summary" element={<TechSummary />} />
             <Route path="/all-technicals" element={<Navigate to="/chartist-rs-scanner" replace />} />
             <Route path="/portfolio-allocation" element={<PortfolioAllocation />} />
             <Route path="/market-pulse" element={<Navigate to="/" replace />} />

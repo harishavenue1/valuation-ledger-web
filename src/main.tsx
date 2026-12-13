@@ -17,6 +17,7 @@ const PRELOAD: [string, () => Promise<unknown>][] = [
   ["/guidance-valuation", () => import("./pages/GuidanceValuation")],
   ["/trade-journal", () => import("./pages/TradeJournal")],
   ["/portfolio-charts", () => import("./pages/PortfolioCharts")],
+  ["/technical-summary", () => import("./pages/TechSummary")],
 ];
 PRELOAD.find(([prefix]) => location.pathname.startsWith(prefix))?.[1]().catch(() => {});
 
