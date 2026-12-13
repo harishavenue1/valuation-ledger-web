@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useData, useScreeners } from "../App";
 import { ChartLink, ScreenerLoading, Signed, fmtNum } from "../components/ScreenerTable";
@@ -45,6 +45,18 @@ export default function TechSummary() {
   const rsCut = Number(rsMin) || 0;
   const momCut = Number(momTop) || 0;
 
+  // the column headings stay below the app's own sticky header while the page scrolls
+  const [headerH, setHeaderH] = useState(0);
+  useLayoutEffect(() => {
+    const header = document.querySelector("header");
+    if (!header) return;
+    const measure = () => setHeaderH(header.offsetHeight);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(header);
+    return () => watch.disconnect();
+  }, []);
+
   const rsData = bundle.momentum_screeners.chartistRs;
   const momData = bundle.momentum_screeners.sharpeMomentum;
 
@@ -84,7 +96,7 @@ export default function TechSummary() {
   const box = "border border-slate-300 rounded px-2 py-1 text-sm w-16 bg-transparent";
 
   return (
-    <div>
+    <div style={{ "--head": `${headerH}px` } as React.CSSProperties}>
       <h1 className="text-xl font-semibold mb-1">📋 Technical Summary</h1>
       <p className="text-xs text-slate-500 mb-3">
         Sectors ranked by how many of their stocks have <b>RS 3M</b> above the cut-off (Technical page) or a <b>Momentum</b> rank inside the top N (Momentum page), with the
@@ -115,7 +127,7 @@ export default function TechSummary() {
         <div className="text-slate-500 text-sm py-10 text-center border border-slate-200 rounded">No stock passes these cut-offs.</div>
       ) : (
         <>
-          <div className="overflow-x-auto border border-slate-200 rounded mb-6">
+          <div className="overflow-x-auto lg:overflow-visible border border-slate-200 rounded mb-6">
             <table className="w-full table-fixed text-xs min-w-[640px]">
               <colgroup>
                 <col style={{ width: "4%" }} />
@@ -124,15 +136,15 @@ export default function TechSummary() {
                   <col key={i} style={{ width: `${96 / 7}%` }} />
                 ))}
               </colgroup>
-              <thead className="bg-slate-50 text-slate-500">
+              <thead className="text-slate-500 lg:[&_th]:sticky lg:[&_th]:z-10 lg:[&_th]:top-[var(--head)] lg:[&_th]:shadow-[0_1px_0_0_rgba(100,116,139,0.35)]">
                 <tr>
-                  <th className="px-2 py-1.5 text-left">#</th>
-                  <th className="px-2 py-1.5 text-left">Sector</th>
-                  <th className={num}>Stocks</th>
-                  <th className="px-2 py-1.5"></th>
-                  <th className={num}>RS &gt; {rsCut}</th>
-                  <th className={num}>Mom top {momCut}</th>
-                  <th className={num}>Both</th>
+                  <th className="bg-slate-50 px-2 py-1.5 text-left">#</th>
+                  <th className="bg-slate-50 px-2 py-1.5 text-left">Sector</th>
+                  <th className={`${num} bg-slate-50`}>Stocks</th>
+                  <th className="bg-slate-50 px-2 py-1.5"></th>
+                  <th className={`${num} bg-slate-50`}>RS &gt; {rsCut}</th>
+                  <th className={`${num} bg-slate-50`}>Mom top {momCut}</th>
+                  <th className={`${num} bg-slate-50`}>Both</th>
                 </tr>
               </thead>
               <tbody>
@@ -157,7 +169,7 @@ export default function TechSummary() {
           </div>
 
           <h2 className="text-base font-semibold mb-2">Top {PER_SECTOR} in each sector</h2>
-          <div className="overflow-x-auto border border-slate-200 rounded">
+          <div className="overflow-x-auto lg:overflow-visible border border-slate-200 rounded">
             <table className="w-full table-fixed text-xs min-w-[960px]">
               <colgroup>
                 <col style={{ width: `${200 / 13}%` }} />
@@ -165,20 +177,20 @@ export default function TechSummary() {
                   <col key={i} style={{ width: `${100 / 13}%` }} />
                 ))}
               </colgroup>
-              <thead className="bg-slate-50 text-slate-500">
+              <thead className="text-slate-500 lg:[&_th]:sticky lg:[&_th]:z-10 lg:[&_th]:top-[var(--head)] lg:[&_th]:shadow-[0_1px_0_0_rgba(100,116,139,0.35)]">
                 <tr>
-                  <th className="px-2 py-1.5 text-left">Symbol</th>
-                  <th className={num}>RS 3M</th>
-                  <th className={num}>Mom #</th>
-                  <th className={num}>Price</th>
-                  <th className={num}>1D %</th>
-                  <th className={num}>1W %</th>
-                  <th className={num}>1M %</th>
-                  <th className={num}>3M %</th>
-                  <th className={num}>vs ATH %</th>
-                  <th className={num}>vs 52WH %</th>
-                  <th className={num}>Mcap ₹ Cr</th>
-                  <th className={num}>Status</th>
+                  <th className="bg-slate-50 px-2 py-1.5 text-left">Symbol</th>
+                  <th className={`${num} bg-slate-50`}>RS 3M</th>
+                  <th className={`${num} bg-slate-50`}>Mom #</th>
+                  <th className={`${num} bg-slate-50`}>Price</th>
+                  <th className={`${num} bg-slate-50`}>1D %</th>
+                  <th className={`${num} bg-slate-50`}>1W %</th>
+                  <th className={`${num} bg-slate-50`}>1M %</th>
+                  <th className={`${num} bg-slate-50`}>3M %</th>
+                  <th className={`${num} bg-slate-50`}>vs ATH %</th>
+                  <th className={`${num} bg-slate-50`}>vs 52WH %</th>
+                  <th className={`${num} bg-slate-50`}>Mcap ₹ Cr</th>
+                  <th className={`${num} bg-slate-50`}>Status</th>
                 </tr>
               </thead>
               {sectors.map((s) => {
