@@ -6442,6 +6442,28 @@ def _chart_merge_store(symbol, rows, tf="w"):
         return rows
 
 
+def _chart_symbol_search(q):
+    """NSE and BSE listings matching a typed symbol or company name (Yahoo's search), for the chart's symbol box when the app's own lists
+    don't have the stock. One row per symbol, the NSE listing preferred; an empty list on any failure."""
+    q = (q or "").strip()[:40]
+    if len(q) < 2:
+        return []
+    try:
+        r = requests.get("https://query1.finance.yahoo.com/v1/finance/search", params={"q": q, "quotesCount": 20, "newsCount": 0, "region": "IN", "lang": "en-IN"},
+                         headers={"User-Agent": "Mozilla/5.0"}, timeout=10)
+        quotes = r.json().get("quotes") or []
+    except Exception:
+        return []
+    found = {}
+    for x in quotes:
+        base, _, suffix = str(x.get("symbol") or "").partition(".")
+        if suffix not in ("NS", "BO") or not base or x.get("quoteType") not in ("EQUITY", "ETF", "MUTUALFUND"):
+            continue
+        if base not in found or suffix == "NS":
+            found[base] = {"symbol": base, "name": x.get("longname") or x.get("shortname") or "", "exchange": "NSE" if suffix == "NS" else "BSE"}
+    return list(found.values())[:10]
+
+
 def _run_chart_data(symbol, range_param, tf="w", ind=None):
     ind = ind or CHART_IND_DEFAULTS
     key = (symbol, range_param, tf, tuple(sorted(ind.items())))
@@ -6466,6 +6488,10 @@ def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
     if rows is not None:
         rows = _chart_normalise_daily(rows) if base_tf == "d" else _chart_normalise_yahoo(rows)
     rows = _chart_merge_store(symbol, rows, base_tf) if rows is not None else _chart_store_only(symbol, base_tf)
+    if rows is None:  # not on NSE (Yahoo or our store): a BSE-only listing, e.g. from the chart's symbol box
+        bo = _chart_fetch_weekly_bars(f"{symbol}.BO", "1d" if base_tf == "d" else "1wk")
+        if bo:
+            rows = _chart_normalise_daily(bo) if base_tf == "d" else _chart_normalise_yahoo(bo)
     if rows is not None and tf == "m":
         rows = _chart_to_monthly(rows)
     if rows is None:
@@ -7477,6 +7503,11 @@ class handler(BaseHTTPRequestHandler):
         # ?chart_symbol=... short-circuits before the screener dispatch
         # below — see _run_chart_data's own module comment for why this
         # isn't a registered SCREENER_RUNNERS entry.
+        search = (query.get("symbol_search") or [None])[0]
+        if search is not None:
+            send_json(self, 200, {"results": _chart_symbol_search(search)})
+            return
+
         chart_symbol = (query.get("chart_symbol") or [None])[0]
         if chart_symbol:
             range_param = (query.get("range") or ["2y"])[0]

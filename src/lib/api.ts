@@ -384,6 +384,10 @@ export const api = {
   getChartData: (symbol: string, range: "6mo" | "1y" | "2y" | "5y" = "2y", tf: "d" | "w" | "m" = "w", inputs?: Record<string, number> | null): Promise<ChartResponse> =>
     req(`/api/momentum_screeners?chart_symbol=${encodeURIComponent(symbol)}&range=${range}&tf=${tf}${inputs ? `&ind=${encodeURIComponent(JSON.stringify(inputs))}` : ""}`),
 
+  // NSE / BSE listings for the chart's symbol box, for stocks outside the app's own lists
+  searchSymbols: (q: string): Promise<{ results: { symbol: string; name: string; exchange: "NSE" | "BSE" }[] }> =>
+    req(`/api/momentum_screeners?symbol_search=${encodeURIComponent(q)}`),
+
   fetchCompany: (ticker: string): Promise<{ stock: Stock }> =>
     req("/api/fetch_company", { method: "POST", body: JSON.stringify({ ticker }) }),
 

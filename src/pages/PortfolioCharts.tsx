@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useData, useScreeners } from "../App";
 import { useWatchlist } from "../lib/useWatchlist";
+import SymbolPicker from "../components/SymbolPicker";
 import { api, ApiError, ChartResponse } from "../lib/api";
 import { ChartHandle, prefetchDrawings } from "../components/ChartDrawings";
 import { EyeIcon } from "../components/icons";
@@ -180,6 +181,15 @@ export default function PortfolioCharts() {
     };
   }, [pfHoldings, techMomRows, techView, bundle.momentum_screeners.chartistRs]);
   const holdingsAll = lists[source];
+  // every stock the app knows by name, for the top bar's symbol box: the whole Technical scan, Momentum, your holdings and watchlist
+  const symbolOptions = useMemo(() => {
+    const m = new Map<string, string>();
+    const add = (sym: string, name?: string) => sym && (!m.get(sym) || (name && m.get(sym) === "")) && m.set(sym, name ?? "");
+    for (const r of (bundle.momentum_screeners.chartistRs?.rows ?? []) as any[]) add(r.symbol, r.name);
+    for (const l of Object.values(lists)) for (const h of l) add(h.symbol, h.name);
+    for (const t of bundle.watchlist?.tickers ?? []) add(t);
+    return [...m].map(([symbol, name]) => ({ symbol, name }));
+  }, [lists, bundle.momentum_screeners.chartistRs, bundle.watchlist]);
   // find a stock out of hundreds: free text on symbol / company name, and a sector filter built from the sectors present in this list
   const [query, setQuery] = useState("");
   const [sectorSel, setSectorSel] = useState("");
@@ -544,9 +554,7 @@ export default function PortfolioCharts() {
         {/* a TradingView-style dark card: top bar, left drawing banner, chart, bottom range strip */}
         <div ref={cardRef} className="flex-1 min-h-0 flex flex-col rounded-lg border border-[#2a2e39] overflow-hidden" style={{ background: "#131722" }}>
           <div className="shrink-0 flex items-center gap-1 px-2 h-11 border-b border-[#2a2e39] text-[13px] text-[#d1d4dc] relative z-30">
-            <span className="px-2 font-semibold text-white tracking-wide" title="The stock on the chart">
-              {symbol}
-            </span>
+            <SymbolPicker symbol={symbol} options={symbolOptions} search={(q) => api.searchSymbols(q).then((r) => r.results)} onPick={(s) => go(s)} />
             {last && (
               <>
                 <span className="tabular-nums">{fmtNum(last.close, 2)}</span>
