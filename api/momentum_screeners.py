@@ -6488,10 +6488,13 @@ def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
     if rows is not None:
         rows = _chart_normalise_daily(rows) if base_tf == "d" else _chart_normalise_yahoo(rows)
     rows = _chart_merge_store(symbol, rows, base_tf) if rows is not None else _chart_store_only(symbol, base_tf)
-    if rows is None:  # not on NSE (Yahoo or our store): a BSE-only listing, e.g. from the chart's symbol box
+    # not on NSE (Yahoo or our store), or an NSE series that stopped weeks ago: try BSE (a BSE-only listing, e.g. from the chart's symbol box)
+    if rows is None or time.time() - rows[-1][0] > 21 * 86400:
         bo = _chart_fetch_weekly_bars(f"{symbol}.BO", "1d" if base_tf == "d" else "1wk")
         if bo:
-            rows = _chart_normalise_daily(bo) if base_tf == "d" else _chart_normalise_yahoo(bo)
+            bo = _chart_normalise_daily(bo) if base_tf == "d" else _chart_normalise_yahoo(bo)
+            if bo and (rows is None or bo[-1][0] > rows[-1][0]):
+                rows = bo
     if rows is not None and tf == "m":
         rows = _chart_to_monthly(rows)
     if rows is None:
