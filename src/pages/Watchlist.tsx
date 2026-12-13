@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { bulkAddCompanies } from "../lib/bulkAdd";
 import { Col, GenericTable, ScreenerLoading, Signed, fmtNum } from "../components/ScreenerTable";
 import { useWatchlist } from "../lib/useWatchlist";
+import AddToWatchlist from "../components/AddToWatchlist";
 
 // 2026-09-13 ("can we add one more column to see where the stock lies
 // in our momentum category page, is it 52WeekLow, 52WeekHigh,
@@ -308,7 +309,7 @@ export default function Watchlist() {
   });
 
   const manualGroups = bundle.watchlist.groups ?? {};
-  const [view, setView] = useState<"signal" | "owned">("signal");
+  const [tab, setTab] = useState<"all" | "notheld" | "held">("all");
   const [search, setSearch] = useState("");
   const [openMap, setOpenMap] = useState<Record<string, boolean>>(() => Object.fromEntries(GROUPS.map((g) => [g.key, g.open])));
 
@@ -325,11 +326,16 @@ export default function Watchlist() {
 
   const needle = search.trim().toLowerCase();
   const visibleRows = needle ? enriched.filter((r) => String(r.symbol).toLowerCase().includes(needle) || String(r.name ?? "").toLowerCase().includes(needle)) : enriched;
-  const ownedRows = visibleRows.filter((r) => ownedSymbols.has(String(r.symbol))).map((r, i) => ({ ...r, rank: i + 1 }));
-  const notOwnedRows = visibleRows.filter((r) => !ownedSymbols.has(String(r.symbol))).map((r, i) => ({ ...r, rank: i + 1 }));
+  const isHeld = (r: Record<string, any>) => ownedSymbols.has(String(r.symbol));
+  const TABS = [
+    { key: "all", label: "All", rows: visibleRows },
+    { key: "notheld", label: "☆ Not held", rows: visibleRows.filter((r) => !isHeld(r)) },
+    { key: "held", label: "💼 Held", rows: visibleRows.filter(isHeld) },
+  ] as const;
+  const tabRows = TABS.find((t) => t.key === tab)!.rows;
   const byWeekly = (a: Record<string, any>, b: Record<string, any>) => (toNum(b.pct_1w) ?? -1e9) - (toNum(a.pct_1w) ?? -1e9);
   const grouped = GROUPS.map((g) => {
-    const list = visibleRows
+    const list = tabRows
       .filter((r) => {
         const m = manualGroups[r.symbol];
         return (m && GROUP_KEYS.includes(m) ? m : autoGroup(r)) === g.key;
@@ -383,12 +389,26 @@ export default function Watchlist() {
     }
   }
 
-  // bulk removal: everything on the list, or just the rows the filter box is showing; one request, so nothing is lost
+  // add from the box at the top; names for its suggestions come from the lists the app already has
+  const knownNames = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const r of [...((bundle.momentum_screeners.chartistRs?.rows ?? []) as any[]), ...(nseRows as any[])]) if (r.symbol && !m.has(String(r.symbol))) m.set(String(r.symbol), String(r.name ?? ""));
+    for (const [sym, st] of Object.entries(bundle.stocks)) if (!m.get(sym)) m.set(sym, st.name ?? "");
+    for (const sym of ownedSymbols) if (!m.has(sym)) m.set(sym, "");
+    return m;
+  }, [bundle.stocks, bundle.momentum_screeners.chartistRs, nseRows, ownedSymbols]);
+  async function addStock(symbol: string) {
+    const wl = await api.updateWatchlist("add", [symbol]);
+    setBundle((b) => ({ ...b, watchlist: { ...b.watchlist, tickers: wl.tickers, groups: wl.groups ?? {} } }));
+  }
+
+  // bulk removal: everything on the list, or just the rows the tab and filter box are showing; one request, so nothing is lost
   const [clearing, setClearing] = useState(false);
+  const narrowed = !!needle || tab !== "all";
   async function clearList() {
-    const targets = needle ? visibleRows.map((r) => String(r.symbol)) : [...tickers];
+    const targets = narrowed ? tabRows.map((r) => String(r.symbol)) : [...tickers];
     if (!targets.length) return;
-    const what = needle ? `the ${targets.length} stocks matching "${search.trim()}"` : `all ${targets.length} stocks`;
+    const what = narrowed ? `the ${targets.length} stocks shown${tab === "all" ? "" : ` on the ${tab === "held" ? "Held" : "Not held"} tab`}${needle ? ` matching "${search.trim()}"` : ""}` : `all ${targets.length} stocks`;
     if (!window.confirm(`Remove ${what} from the watchlist? This cannot be undone.`)) return;
     setClearing(true);
     try {
@@ -420,102 +440,78 @@ export default function Watchlist() {
             onClick={clearList}
             disabled={clearing}
             className="text-xs px-2 py-1 rounded border border-red-300 text-red-600 hover:bg-red-50 disabled:opacity-50"
-            title={needle ? "Remove the stocks the filter is showing" : "Remove every stock from the watchlist"}
+            title={narrowed ? "Remove only the stocks shown below" : "Remove every stock from the watchlist"}
           >
-            {clearing ? "Clearing…" : needle ? `🗑 Clear ${visibleRows.length} shown` : "🗑 Clear list"}
+            {clearing ? "Clearing…" : narrowed ? `🗑 Clear ${tabRows.length} shown` : "🗑 Clear list"}
           </button>
         )}
       </div>
-      <p className="text-xs text-slate-500 mb-4">
-        Columns match the NSE Screener tab, plus a <b>Momentum</b> tag column (2026-09-13) showing which of the Momentum Screeners' own{" "}
-        <b>52WH</b> (52-Week High), <b>52WL</b> (52-Week Low), or <b>ALTH</b> (All-Time High) tabs a stock currently appears in — a stock can
-        carry more than one at once, or none. Tickers outside NSE 750 get their price/name from Screener.in (auto-fetched) and RSI/returns
-        from a live yfinance lookup instead. Tap ★ on any screener page to add a stock; tap it again here (or there) to remove it. Grouped below
-        by signal (automatic, with a Group dropdown on every row to override it); switch to Owned / Not owned for the Kite-holding split (from Portfolio Allocation's last refresh).
+      <p className="text-xs text-slate-500 mb-3">
+        Add a stock with the box below, or tap ☆ on any screener page; tap ★ here to remove it. Stocks are grouped by signal. <b>Held</b> means it was in your
+        portfolio at the last Portfolio Allocation update. <b>RS 3M</b> comes from the Technical page and <b>Mom #</b> from the Sharpe Momentum page.
       </p>
+
+      <div className="mb-3">
+        <AddToWatchlist known={knownNames} onList={new Set(tickers)} held={ownedSymbols} onAdd={addStock} />
+      </div>
 
       {tickers.length === 0 ? (
         <div className="text-slate-500 text-sm py-10 text-center border border-slate-200 rounded">
-          Your watchlist is empty — tap the ☆ next to any stock on Viraj Screen or Momentum Screeners to add it.
+          Your watchlist is empty — add a stock with the box above, or tap the ☆ next to any stock on a screener page.
         </div>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2 mb-3">
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="🔍 Filter by name/ticker" className="border border-slate-300 rounded px-3 py-1.5 text-sm w-56" />
-            {(["signal", "owned"] as const).map((v) => (
-              <button key={v} onClick={() => setView(v)} className={`text-xs px-2.5 py-1.5 rounded border ${view === v ? "border-indigo-500 text-indigo-600 font-medium" : "border-slate-300 hover:border-slate-400"}`}>
-                {v === "signal" ? "By signal" : "Owned / Not owned"}
+          <div className="flex flex-wrap items-end gap-x-1 gap-y-2 mb-3 border-b border-slate-200">
+            {TABS.map((t) => (
+              <button
+                key={t.key}
+                onClick={() => setTab(t.key)}
+                aria-pressed={tab === t.key}
+                className={`text-sm px-3 py-1.5 -mb-px border-b-2 ${tab === t.key ? "border-indigo-500 text-indigo-600 font-semibold" : "border-transparent text-slate-500 hover:text-slate-700"}`}
+              >
+                {t.label} <b className="tabular-nums">{t.rows.length}</b>
+              </button>
+            ))}
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="🔍 Filter by name/ticker" className="ml-auto mb-1.5 border border-slate-300 rounded px-3 py-1.5 text-sm w-56" />
+          </div>
+
+          <div className="flex flex-wrap gap-2 mb-4">
+            {grouped.map((g) => (
+              <button
+                key={g.key}
+                onClick={() => {
+                  setOpenMap((m) => ({ ...m, [g.key]: true }));
+                  setTimeout(() => document.getElementById(`wl-${g.key.replace(/\s+/g, "-")}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+                }}
+                title={g.hint}
+                className="text-xs px-2.5 py-1 rounded-full border border-slate-300 hover:border-slate-400 bg-white"
+              >
+                {g.label} <b className="tabular-nums">{g.list.length}</b>
               </button>
             ))}
           </div>
-
-          {view === "signal" ? (
-            <>
-              <div className="flex flex-wrap gap-2 mb-4">
-                {grouped.map((g) => (
-                  <button
-                    key={g.key}
-                    onClick={() => {
-                      setOpenMap((m) => ({ ...m, [g.key]: true }));
-                      setTimeout(() => document.getElementById(`wl-${g.key.replace(/\s+/g, "-")}`)?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-                    }}
-                    title={g.hint}
-                    className="text-xs px-2.5 py-1 rounded-full border border-slate-300 hover:border-slate-400 bg-white"
-                  >
-                    {g.label} <b className="tabular-nums">{g.list.length}</b>
-                  </button>
+          {grouped.map((g) => (
+            <div key={g.key} id={`wl-${g.key.replace(/\s+/g, "-")}`} className="mb-5">
+              <button onClick={() => setOpenMap((m) => ({ ...m, [g.key]: !m[g.key] }))} className="flex items-center gap-2 w-full text-left mb-2">
+                <span className="text-slate-400 text-xs w-3">{openMap[g.key] ? "▼" : "▶"}</span>
+                <h2 className="text-base font-semibold">
+                  {g.label} ({g.list.length})
+                </h2>
+                <span className="text-xs text-slate-400">{g.hint}</span>
+                {g.avgWeekly !== null && (
+                  <span className="ml-auto text-xs text-slate-500">
+                    avg weekly <Signed v={g.avgWeekly} digits={1} />%
+                  </span>
+                )}
+              </button>
+              {openMap[g.key] &&
+                (g.list.length > 0 ? (
+                  <GenericTable rows={g.list} cols={cols} navigate={(t) => navigate(`/company/${t}`)} watchlist={watchlist} hideFilters fullHeight />
+                ) : (
+                  <div className="text-xs text-slate-400 border border-slate-200 rounded py-4 text-center">Nothing here right now.</div>
                 ))}
-              </div>
-              {grouped.map((g) => (
-                <div key={g.key} id={`wl-${g.key.replace(/\s+/g, "-")}`} className="mb-5">
-                  <button onClick={() => setOpenMap((m) => ({ ...m, [g.key]: !m[g.key] }))} className="flex items-center gap-2 w-full text-left mb-2">
-                    <span className="text-slate-400 text-xs w-3">{openMap[g.key] ? "▼" : "▶"}</span>
-                    <h2 className="text-base font-semibold">
-                      {g.label} ({g.list.length})
-                    </h2>
-                    <span className="text-xs text-slate-400">{g.hint}</span>
-                    {g.avgWeekly !== null && (
-                      <span className="ml-auto text-xs text-slate-500">
-                        avg weekly <Signed v={g.avgWeekly} digits={1} />%
-                      </span>
-                    )}
-                  </button>
-                  {openMap[g.key] &&
-                    (g.list.length > 0 ? (
-                      <GenericTable rows={g.list} cols={cols} navigate={(t) => navigate(`/company/${t}`)} watchlist={watchlist} hideFilters fullHeight />
-                    ) : (
-                      <div className="text-xs text-slate-400 border border-slate-200 rounded py-4 text-center">Nothing here right now.</div>
-                    ))}
-                </div>
-              ))}
-            </>
-          ) : (
-            <>
-              <div className="flex items-center gap-2 mb-1 mt-2">
-                <h2 className="text-base font-semibold">💼 Owned ({ownedRows.length})</h2>
-              </div>
-              <GenericTable
-                rows={ownedRows}
-                cols={cols}
-                navigate={(t) => navigate(`/company/${t}`)}
-                watchlist={watchlist}
-                hideFilters
-                emptyMessage="None of your watchlist is currently in your portfolio."
-              />
-
-              <div className="flex items-center gap-2 mb-1 mt-8">
-                <h2 className="text-base font-semibold">☆ Not Owned ({notOwnedRows.length})</h2>
-              </div>
-              <GenericTable
-                rows={notOwnedRows}
-                cols={cols}
-                navigate={(t) => navigate(`/company/${t}`)}
-                watchlist={watchlist}
-                hideFilters
-                emptyMessage="Everything on your watchlist is currently in your portfolio."
-              />
-            </>
-          )}
+            </div>
+          ))}
 
           {detailLoading && (
             <p className="text-xs text-slate-400 mt-2">⏳ Fetching live details for {outsideNse750.length} off-universe ticker{outsideNse750.length > 1 ? "s" : ""}…</p>
