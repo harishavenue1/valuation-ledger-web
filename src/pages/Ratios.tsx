@@ -3,7 +3,6 @@ import { useSearchParams } from "react-router-dom";
 import { useData, useScreeners } from "../App";
 import RunButton from "../components/RunButton";
 import { MethodologyNote, ScreenerLoading } from "../components/ScreenerTable";
-import RatioDivergence from "./RatioDivergence";
 import { channelSince, LEADER_GROUPS, rankSectors, ratioView, silverView, valuationView, type View } from "./ratioViews";
 
 // 2026-11-29 — "create a ratios page and include all mentioned here" (StrategicAlpha Weekly Community Connect, 28 Nov 2026, youtube irvL9YJACyE),
@@ -13,6 +12,7 @@ type Pt = [string, number, number?];
 export interface Line { label: string; color: string; points: { t: number; v: number }[]; width?: number; dash?: string }
 export interface Level { y: number; label: string; color: string }
 interface Marker { t: number; label: string }
+export interface Segment { a: { t: number; v: number }; b: { t: number; v: number }; color: string; label: string; below?: boolean; dash?: string }
 
 // Series colours from the validated reference palette (blue, orange, violet); grey for guides
 export const BLUE = "#2a78d6", ORANGE = "#eb6834", VIOLET = "#8b5cf6", GUIDE = "#8a93a6";
@@ -43,7 +43,7 @@ function niceTicks(lo: number, hi: number, n = 4) {
   return out;
 }
 
-export function Chart({ lines, levels = [], marker, from, height = 230, label, capSpikes = false }: { lines: Line[]; levels?: Level[]; marker?: Marker; from: number; height?: number; label: string; capSpikes?: boolean }) {
+export function Chart({ lines, levels = [], marker, from, height = 230, label, capSpikes = false, segments = [], exactDates = false }: { lines: Line[]; levels?: Level[]; marker?: Marker; from: number; height?: number; label: string; capSpikes?: boolean; segments?: Segment[]; exactDates?: boolean }) {
   const { ref, w } = useWidth();
   const [hover, setHover] = useState<number | null>(null);
   const shown = lines.map((l) => ({ ...l, points: l.points.filter((p) => p.t >= from) }));
@@ -56,7 +56,7 @@ export function Chart({ lines, levels = [], marker, from, height = 230, label, c
   const mid = [...vals].sort((a, b) => a - b)[Math.floor(vals.length / 2)];
   const cut = capSpikes && hi > mid * 3 ? mid * 3 : null;
   if (cut != null) hi = cut;
-  const pad = (hi - lo || 1) * 0.07;
+  const pad = (hi - lo || 1) * (segments.length ? 0.14 : 0.07); // room for the labels on marked swings
   lo -= pad; hi += pad;
   const L = 46, R = 8, T = 8, B = 20;
   const x = (t: number) => L + ((t - t0) / (t1 - t0 || 1)) * (w - L - R);
@@ -87,11 +87,11 @@ export function Chart({ lines, levels = [], marker, from, height = 230, label, c
             <text x={L - 6} y={y(v) + 3} textAnchor="end" fontSize={10} fill="currentColor">{v.toFixed(decimals)}</text>
           </g>
         ))}
-        {years.filter((_, i) => i % every === 0).map((yr) => {
+        {!monthTicks.length && years.filter((_, i) => i % every === 0).map((yr) => {
           const px = x(new Date(yr, 0, 1).getTime());
           return <text key={yr} x={px} y={height - 6} textAnchor="middle" fontSize={10} fill="currentColor">{yr}</text>;
         })}
-        {monthTicks.map((p) => <text key={p.t} x={x(p.t)} y={height - 6} textAnchor="middle" fontSize={10} fill="currentColor">{new Date(p.t).toLocaleDateString("en-IN", { month: "short" })}</text>)}
+        {monthTicks.map((p) => <text key={p.t} x={x(p.t)} y={height - 6} textAnchor="middle" fontSize={10} fill="currentColor">{new Date(p.t).toLocaleDateString("en-IN", { month: "short" })}{new Date(p.t).getMonth() === 0 ? ` ${new Date(p.t).getFullYear()}` : ""}</text>)}
         {marker && marker.t > t0 && marker.t < t1 && (
           <g>
             <line x1={x(marker.t)} x2={x(marker.t)} y1={T} y2={height - B} stroke={GUIDE} strokeDasharray="2 3" />
@@ -103,6 +103,13 @@ export function Chart({ lines, levels = [], marker, from, height = 230, label, c
         ))}
         {[...shown].reverse().map((l) => l.points.length > 1 && <path key={l.label} d={path(l.points)} fill="none" stroke={l.color} strokeWidth={l.width ?? 2} strokeDasharray={l.dash} strokeLinejoin="round" />)}
         <circle cx={x(base[base.length - 1].t)} cy={y(base[base.length - 1].v)} r={4} fill={shown[0].color} stroke="#fff" strokeWidth={1.5} />
+        {segments.map((s) => (
+          <g key={`${s.label}-${s.a.t}-${s.b.t}`}>
+            <line x1={x(s.a.t)} y1={y(s.a.v)} x2={x(s.b.t)} y2={y(s.b.v)} stroke={s.color} strokeWidth={2.5} strokeDasharray={s.dash} strokeLinecap="round" />
+            {[s.a, s.b].map((p) => <circle key={p.t} cx={x(p.t)} cy={y(p.v)} r={3.5} fill={s.color} />)}
+            <text x={Math.max(L + 40, Math.min(x(s.b.t), w - R - 2))} y={s.below ? y(Math.min(s.a.v, s.b.v)) + 14 : y(Math.max(s.a.v, s.b.v)) - 7} textAnchor="end" fontSize={11} fontWeight={600} fill={s.color}>{s.label}</text>
+          </g>
+        ))}
         {hi_ && (
           <g pointerEvents="none">
             <line x1={x(hi_.t)} x2={x(hi_.t)} y1={T} y2={height - B} stroke="currentColor" strokeOpacity={0.45} />
@@ -114,7 +121,7 @@ export function Chart({ lines, levels = [], marker, from, height = 230, label, c
       {hi_ && (
         <div className="pointer-events-none absolute top-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] shadow-sm text-slate-700 whitespace-nowrap"
           style={x(hi_.t) > w / 2 ? { right: w - x(hi_.t) + 10 } : { left: x(hi_.t) + 10 }}>
-          <div className="font-semibold">{monthYear(hi_.t)}</div>
+          <div className="font-semibold">{exactDates ? new Date(hi_.t).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : monthYear(hi_.t)}</div>
           {shown.map((l) => {
             const p = l.points.find((q) => q.t === hi_.t);
             return p ? <div key={l.label}><span className="inline-block w-2.5 h-0.5 align-middle mr-1" style={{ background: l.color }} />{l.label}: <b>{fmtV(p.v)}</b></div> : null;
@@ -342,6 +349,117 @@ function RatioSection({ sec, byId, from, children }: { sec: Section; byId: Map<s
   );
 }
 
+// ---- Divergence tab: RSI(14) divergence of each sector index ÷ Nifty 50 (computed by api/_ratios.py), one card per sector with the swings marked
+type Pt3 = [string, number, number]; // date, ratio, RSI
+interface Diverge { type: "bear" | "bull"; gap: number; forming: boolean; from: Pt3; to: Pt3 }
+interface Side { type: "bear" | "bull" | null; rsi: number; gap?: number; forming?: boolean; from?: Pt3; to?: Pt3; all?: Diverge[]; series?: Pt3[]; hi?: Pt3 | null; lo?: Pt3 | null }
+interface DivRow { symbol: string; sector: string; tv: string; d: Side | null; w: Side | null }
+type Frame = "w" | "d";
+const BEAR = "#dc2626", BULL = "#059669";
+const shortDay = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+const longDay = (d: string) => new Date(d + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+const kindName = (t: "bear" | "bull") => (t === "bear" ? "Bearish" : "Bullish");
+const strength = (x: { gap?: number; forming?: boolean }) => `${(x.gap ?? 0) >= 5 ? "clear" : "slight"}${x.forming ? ", still forming" : ""}`;
+const fine = (v: number) => v.toFixed(v >= 10 ? 2 : v >= 1 ? 3 : 4);
+const signalText = (x: Diverge) => `${kindName(x.type)} (${strength(x)}): ratio ${fine(x.from[1])} → ${fine(x.to[1])}, RSI ${Math.round(x.from[2])} → ${Math.round(x.to[2])}, ${shortDay(x.from[0])} to ${shortDay(x.to[0])}.`;
+
+function divergenceView(r: DivRow, frame: Frame, chg: number | null | undefined): View {
+  const side = r[frame]!, other = r[frame === "w" ? "d" : "w"];
+  const name = frame === "w" ? "Weekly" : "Daily", otherName = frame === "w" ? "Daily" : "Weekly";
+  const last = side.all?.[side.all.length - 1];
+  const points: string[] = [];
+  if (side.type) points.push(signalText(side as Diverge));
+  else {
+    points.push(`No ${name.toLowerCase()} swing in the last ${frame === "w" ? "4 weeks" : "2 weeks"} disagrees with RSI.`);
+    if (last) points.push(`Last one seen: ${kindName(last.type).toLowerCase()}, ${longDay(last.from[0])} to ${longDay(last.to[0])}.`);
+  }
+  points.push(`${otherName}: ${other?.type ? `${kindName(other.type).toLowerCase()} divergence (${strength(other)})` : "no divergence"}.`);
+  if (chg != null) points.push(`${chg >= 0 ? "Ahead of" : "Behind"} the Nifty 50 by ${Math.abs(chg)}% over 30 days.`);
+  const now = side.series?.[side.series.length - 1]?.[1];
+  const watch: string[] = [];
+  if (!side.type && now != null) {
+    if (side.hi && now <= side.hi[1]) watch.push(`bearish if the ratio tops ${fine(side.hi[1])} with RSI under ${Math.round(side.hi[2])}`);
+    if (side.lo && now >= side.lo[1]) watch.push(`bullish if it falls below ${fine(side.lo[1])} with RSI above ${Math.round(side.lo[2])}`);
+  }
+  return {
+    label: side.type ? `${kindName(side.type)} divergence` : `No ${name.toLowerCase()} divergence`,
+    tone: side.type === "bear" ? "down" : side.type === "bull" ? "up" : "flat",
+    points,
+    watch: side.type === "bear" ? "The sector's lead is losing momentum. It is cancelled if the ratio makes another high with a stronger RSI."
+      : side.type === "bull" ? "The sector's lag is losing momentum, which is not yet a turn. It is cancelled by another low with a weaker RSI."
+      : watch.length ? `${watch.join("; ")}.`.replace(/^b/, "B") : undefined,
+  };
+}
+
+function DivergenceCard({ r, frame, chg }: { r: DivRow; frame: Frame; chg: number | null | undefined }) {
+  const side = r[frame]!;
+  const series = side.series ?? [];
+  const t0 = series.length ? ts(series[0][0]) : 0;
+  const segments = (i: 1 | 2): Segment[] =>
+    (side.all ?? []).filter((x) => ts(x.from[0]) >= t0).map((x) => ({
+      a: { t: ts(x.from[0]), v: x.from[i] }, b: { t: ts(x.to[0]), v: x.to[i] }, color: x.type === "bear" ? BEAR : BULL,
+      label: i === 1 ? kindName(x.type) : "", below: x.type === "bull", dash: x.forming ? "5 3" : undefined,
+    }));
+  const ratio: Line = { label: "Ratio", color: BLUE, points: series.map((p) => ({ t: ts(p[0]), v: p[1] })) };
+  const rsi: Line = { label: "RSI", color: VIOLET, width: 1.5, points: series.map((p) => ({ t: ts(p[0]), v: p[2] })) };
+  const unit = frame === "w" ? "weekly" : "daily";
+  return (
+    <Card view={divergenceView(r, frame, chg)}>
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <a href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(r.tv)}&interval=${frame === "w" ? "W" : "D"}`} target="_blank" rel="noreferrer" className="font-semibold text-sm text-indigo-700 hover:underline" title={`Open ${r.tv} on TradingView`}>{r.sector} ÷ Nifty 50 ↗</a>
+        <span className="text-[11px] text-slate-400">{unit}</span>
+        <span className="ml-auto text-lg font-semibold tabular-nums text-slate-800">{series.length ? fmtV(series[series.length - 1][1]) : "—"}</span>
+      </div>
+      <Chart exactDates label={`${r.sector} divided by Nifty 50, ${unit}`} lines={[ratio]} segments={segments(1)} from={0} height={200} />
+      <div className="text-[11px] text-slate-500 mt-1">RSI(14) of the ratio · now {Math.round(side.rsi)}</div>
+      <Chart exactDates label={`RSI of ${r.sector} divided by Nifty 50, ${unit}`} lines={[rsi]} levels={[{ y: 70, label: "70", color: GUIDE }, { y: 30, label: "30", color: GUIDE }]} segments={segments(2)} from={0} height={120} />
+      <Legend items={[{ label: "Ratio", color: BLUE }, { label: "RSI", color: VIOLET }, { label: "Bearish divergence", color: BEAR }, { label: "Bullish divergence", color: BULL }]} />
+    </Card>
+  );
+}
+
+function DivergenceSection({ data, rows }: { data: { rows: DivRow[]; as_of: string | null } | undefined; rows: any[] }) {
+  const [frame, setFrame] = useState<Frame>("w");
+  const [only, setOnly] = useState(false);
+  if (!data?.rows?.some((r) => r.w?.series || r.d?.series)) return <div className="text-sm text-slate-500 py-10 text-center">No divergence charts yet. Click Run now.</div>;
+  const chg = new Map<string, number | null>(rows.map((r) => [r.symbol, r.chg_1m]));
+  const other: Frame = frame === "w" ? "d" : "w";
+  // a signal on the chosen timeframe first, then one on the other, then the rest; by name within each
+  const rank = (r: DivRow) => (r[frame]?.type ? 0 : r[other]?.type ? 1 : 2);
+  const list = data.rows.filter((r) => r[frame]?.series && (!only || r[frame]?.type)).sort((a, b) => rank(a) - rank(b) || a.sector.localeCompare(b.sector));
+  const count = (f: Frame, type: string) => data.rows.filter((r) => r[f]?.type === type).length;
+  const chip = (on: boolean) => `px-2.5 py-0.5 rounded-full border text-xs ${on ? "bg-indigo-600 text-white border-indigo-600" : "border-slate-300 text-slate-600 hover:border-slate-400"}`;
+  return (
+    <section>
+      <h2 className="text-sm font-semibold text-slate-700">RSI divergence: each sector ÷ Nifty 50</h2>
+      <p className="text-xs text-slate-500 mb-2">
+        <b>Bearish</b>: the ratio made a higher swing high than the one before, but RSI made a lower one. <b>Bullish</b>: a lower swing low with a higher RSI. Lines on the
+        charts mark every one in the period shown (dashed = still forming); the label beside a chart is about the current one. RSI gaps under 2 points are ignored. Data to{" "}
+        {data.as_of ? shortDay(data.as_of) : "—"}.
+      </p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-3 text-xs text-slate-500">
+        <span className="flex gap-1">
+          <button className={chip(frame === "w")} onClick={() => setFrame("w")}>Weekly</button>
+          <button className={chip(frame === "d")} onClick={() => setFrame("d")}>Daily</button>
+        </span>
+        {(["w", "d"] as const).map((f) => (
+          <span key={f}>
+            {f === "w" ? "Weekly" : "Daily"} now: <b className="text-red-600">{count(f, "bear")} bearish</b>, <b className="text-emerald-600">{count(f, "bull")} bullish</b>
+          </span>
+        ))}
+        <label className="text-slate-600">
+          <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} className="mr-1 align-middle" />
+          Only current {frame === "w" ? "weekly" : "daily"} divergences
+        </label>
+      </div>
+      <div className="grid grid-cols-1 gap-3">
+        {list.map((r) => <DivergenceCard key={r.symbol + frame} r={r} frame={frame} chg={chg.get(r.symbol)} />)}
+        {list.length === 0 && <div className="rounded-lg border border-slate-200 py-8 text-center text-sm text-slate-500">No sector has a current {frame === "w" ? "weekly" : "daily"} divergence.</div>}
+      </div>
+    </section>
+  );
+}
+
 // the open tab lives in the address (?tab=sectors), so it survives a refresh and can be bookmarked
 const TABS: [string, string][] = [["ratios", "Index ratios"], ["sectors", "Sector leaders"], ["divergence", "Divergence"], ["metals", "Gold & silver"], ["valuation", "Index valuations"]];
 
@@ -378,6 +496,9 @@ export default function Ratios() {
         <br /><br />
         <b>Valuation caution:</b> from April 2021 NSE calculates index P/E on consolidated earnings. A ten-year P/E median mixes the two methods, so each chart also shows the median since the change. Nifty Microcap 250 history starts in 2021.
         <br /><br />
+        <b>Divergence tab:</b> RSI(14) is calculated on each sector ÷ Nifty 50 ratio. A swing high or low is the highest or lowest close within 5 days (daily) or 3 weeks (weekly) either side.
+        It charts daily points for about 6 months and weekly points for about 14 months, so the Range buttons do not apply there.
+        <br /><br />
         The video also covers September-quarter sales and profit by index and a money-flow heatmap; those are not on this page. These are gauges, not signals or advice.
       </MethodologyNote>
       <div role="tablist" aria-label="Ratios sections" className="flex gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap border-b border-slate-200 mb-3">
@@ -398,7 +519,7 @@ export default function Ratios() {
         <div role="tabpanel">
           {tab === "ratios" && <RatioSection sec={LARGE_CAPS} byId={byId} from={from} />}
           {tab === "sectors" && <SectorSection rows={entry.rows} from={from} />}
-          {tab === "divergence" && <RatioDivergence data={entry.divergence} />}
+          {tab === "divergence" && <DivergenceSection data={entry.divergence} rows={entry.rows} />}
           {tab === "metals" && (
             <RatioSection sec={ALLOCATION} byId={byId} from={from}>
               {entry.silver && <SilverCard s={entry.silver} from={from} />}
