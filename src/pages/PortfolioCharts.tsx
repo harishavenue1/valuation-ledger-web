@@ -171,6 +171,16 @@ export default function PortfolioCharts() {
     };
   }, [pfHoldings, techMomRows, techView, bundle.momentum_screeners.chartistRs]);
   const holdingsAll = lists[source];
+  // the search dialog's tabs
+  const symbolLists = useMemo(
+    () => [
+      { label: "My Portfolio", symbols: lists.portfolio.map((h) => h.symbol) },
+      { label: "Watchlist", symbols: bundle.watchlist?.tickers ?? [] },
+      { label: "Technical", symbols: lists.technical.map((h) => h.symbol) },
+      { label: "Momentum", symbols: lists.momentum.map((h) => h.symbol) },
+    ],
+    [lists, bundle.watchlist],
+  );
   // every stock the app knows by name, for the top bar's symbol box: the whole Technical scan, Momentum, your holdings and watchlist
   const symbolOptions = useMemo(() => {
     const m = new Map<string, string>();
@@ -544,7 +554,7 @@ export default function PortfolioCharts() {
         {/* a TradingView-style dark card: top bar, left drawing banner, chart, bottom range strip */}
         <div ref={cardRef} className="flex-1 min-h-0 flex flex-col rounded-lg border border-[#2a2e39] overflow-hidden" style={{ background: "#131722" }}>
           <div className="shrink-0 flex items-center gap-1 px-2 h-11 border-b border-[#2a2e39] text-[13px] text-[#d1d4dc] relative z-30">
-            <SymbolPicker symbol={symbol} options={symbolOptions} search={(q) => api.searchSymbols(q).then((r) => r.results)} onPick={(s) => go(s)} />
+            <SymbolPicker symbol={symbol} options={symbolOptions} lists={symbolLists} search={(q) => api.searchSymbols(q).then((r) => r.results)} onPick={(s) => go(s)} typeToOpen={!indOpen && pickIdx == null} />
             {last && (
               <>
                 <span className="tabular-nums">{fmtNum(last.close, 2)}</span>
