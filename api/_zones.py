@@ -149,10 +149,10 @@ def score(z):
     return fresh + (2 if z["gap"] or z["strong_at"] else 1) + (2 if z["bases"] <= 3 else 1)
 
 
-def nearest_fresh_demand(zones, price):
-    """The untested demand zone closest under (or around) the price, or None. Same pick as the chart: of the demand zones still
-    standing, one lying mostly inside a higher-scoring or newer one is dropped first."""
-    standing = [z for z in zones if z["type"] == "demand" and not z["until"]]
+def nearest_fresh(zones, price, side):
+    """The untested zone of one side ("demand" under the price, "supply" over it) closest to the price or around it, or None. Same pick as
+    the chart: of the zones of that side still standing, one lying mostly inside a higher-scoring or newer one is dropped first."""
+    standing = [z for z in zones if z["type"] == side and not z["until"]]
     kept = []
     for z in sorted(sorted(standing, key=lambda z: z["from"], reverse=True), key=score, reverse=True):
         lo, hi = sorted((z["proximal"], z["distal"]))
@@ -162,8 +162,10 @@ def nearest_fresh_demand(zones, price):
                 break
         else:
             kept.append(z)
-    fresh = [z for z in kept if z["tests"] == 0 and price >= z["distal"]]
-    return min(fresh, key=lambda z: (max(0.0, price / z["proximal"] - 1), -score(z))) if fresh else None
+    up = side == "supply"
+    fresh = [z for z in kept if z["tests"] == 0 and (price <= z["distal"] if up else price >= z["distal"])]
+    away = lambda z: max(0.0, z["proximal"] / price - 1 if up else price / z["proximal"] - 1)
+    return min(fresh, key=lambda z: (away(z), -score(z))) if fresh else None
 
 
 def aggregate(monthly, months):

@@ -3358,32 +3358,39 @@ def _run_pf_fundamentals(symbols, name_map, sector_map):
 
 
 def _zone_watch_row(symbol):
-    """(state, row) for one stock: "ok" with its nearest fresh weekly demand zone, "none" without one, "failed" without prices."""
-    from _zones import build as build_zones, long_history, nearest_fresh_demand, score
+    """{"demand": row or None, "supply": row or None} for one stock: its nearest fresh weekly zone on each side. None without prices."""
+    from _zones import build as build_zones, long_history, nearest_fresh, score
 
     try:
         sym = _chart_plain_symbol(symbol)
         candles, bse_only = _chart_rows(sym, "w")  # the candles Charts -> Zones reads, so the two agree
         if not candles:
-            return "failed", None
+            return None
         weekly = [{"date": datetime.utcfromtimestamp(r[0]).strftime("%Y-%m-%d"), "open": round(r[1], 2), "high": round(r[2], 2), "low": round(r[3], 2),
                    "close": round(r[4], 2), "volume": int(r[5]) if r[5] is not None else None} for r in candles[-CHART_RANGE_WEEKS["5y"]:]]
         older = long_history(f"{sym}.BO" if bse_only else f"{sym}.NS", "1wk")
         built = build_zones("w", [], weekly, [], older)
         price = built["price"]
-        z = nearest_fresh_demand(built["zones"], price)
-        if z is None:
-            return "none", None
-        return "ok", {"symbol": symbol, "price": price, "price_week": built["as_of"], "proximal": z["proximal"], "distal": z["distal"],
-                      "dist_pct": round(max(0.0, price / z["proximal"] - 1) * 100, 1), "inside": price <= z["proximal"],
-                      "stop_pct": round((price - z["distal"]) / price * 100, 1), "score": score(z), "vol": z["vol"], "from": z["from"],
-                      "pattern": z["pattern"], "left": z["left"]}
+        found = {}
+        for side in ("demand", "supply"):
+            z = nearest_fresh(built["zones"], price, side)
+            if z is None:
+                found[side] = None
+                continue
+            up = side == "supply"
+            found[side] = {"symbol": symbol, "price": price, "price_week": built["as_of"], "proximal": z["proximal"], "distal": z["distal"],
+                           # how far the price is from the near line, and the move to the far line, past which the zone is gone
+                           "dist_pct": round(max(0.0, z["proximal"] / price - 1 if up else price / z["proximal"] - 1) * 100, 1),
+                           "inside": price >= z["proximal"] if up else price <= z["proximal"],
+                           "stop_pct": round(abs(z["distal"] - price) / price * 100, 1), "score": score(z), "vol": z["vol"], "from": z["from"],
+                           "pattern": z["pattern"], "left": z["left"]}
+        return found
     except Exception:
-        return "failed", None
+        return None
 
 
 def _run_zone_watch(symbols, name_map, sector_map):
-    """Buy Trigger -> Demand zones tab: every holding and watchlist stock's nearest fresh weekly demand zone. Manual only (Run now)."""
+    """Buy Trigger -> Zones tab: every holding and watchlist stock's nearest fresh weekly demand and supply zone. Manual only (Run now)."""
     from concurrent.futures import ThreadPoolExecutor
 
     conn = get_conn()
@@ -3398,19 +3405,23 @@ def _run_zone_watch(symbols, name_map, sector_map):
         return None, "no holdings or watchlist stocks yet"
     with ThreadPoolExecutor(max_workers=4) as ex:  # each stock is itself a few reads side by side
         results = list(ex.map(_zone_watch_row, mine))
-    rows, failed = [], []
-    for symbol, (state, row) in zip(mine, results):
-        if state == "failed":
+    rows, supply, failed = [], [], []
+    for symbol, found in zip(mine, results):
+        if found is None:
             failed.append(symbol)
-        elif state == "ok":
-            rows.append({**row, "name": name_map.get(symbol) or (held.get(symbol) or {}).get("name") or "",
-                         "sector": sector_map.get(symbol) or (held.get(symbol) or {}).get("sector") or "",
-                         "held": symbol in held, "watch": symbol in watch})
+            continue
+        about = {"name": name_map.get(symbol) or (held.get(symbol) or {}).get("name") or "",
+                 "sector": sector_map.get(symbol) or (held.get(symbol) or {}).get("sector") or "",
+                 "held": symbol in held, "watch": symbol in watch}
+        for side, out in (("demand", rows), ("supply", supply)):
+            if found[side]:
+                out.append({**found[side], **about})
     if len(failed) == len(mine):
         return None, "no price data could be read, try again"
-    rows.sort(key=lambda r: (r["dist_pct"], -r["score"]))
-    return {"label": "Fresh weekly demand zones (holdings and watchlist)", "push_rows": rows, "scanned": len(mine) - len(failed),
-            "skipped": len(failed), "extra": {"symbols": mine, "failed": failed, "ran_at": int(time.time())}}, None
+    for out in (rows, supply):
+        out.sort(key=lambda r: (r["dist_pct"], -r["score"]))
+    return {"label": "Fresh weekly demand and supply zones (holdings and watchlist)", "push_rows": rows, "scanned": len(mine) - len(failed),
+            "skipped": len(failed), "extra": {"supply": supply, "symbols": mine, "failed": failed, "ran_at": int(time.time())}}, None
 
 
 def _run_sharpe_momentum(symbols, name_map, sector_map):

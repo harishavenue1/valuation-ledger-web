@@ -55,7 +55,7 @@ export default function BuyTrigger() {
     <div>
       <div className="flex gap-1 mb-3 border-b border-slate-200 text-sm">
         <button className={tab(!zones)} onClick={() => setParams({}, { replace: true })}>Relative strength</button>
-        <button className={tab(zones)} onClick={() => setParams({ tab: "zones" }, { replace: true })}>Demand zones</button>
+        <button className={tab(zones)} onClick={() => setParams({ tab: "zones" }, { replace: true })}>Demand / supply zones</button>
       </div>
       {zones ? <BuyTriggerZones /> : <RelativeStrength />}
     </div>
