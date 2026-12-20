@@ -9,7 +9,7 @@ export const TF_NAME: Record<Zone["tf"], string> = { d: "D", w: "W", m: "M", q: 
 class Renderer implements IPrimitivePaneRenderer {
   constructor(private owner: ZonesPrimitive) {}
   draw(target: Parameters<IPrimitivePaneRenderer["draw"]>[0]): void {
-    const { chart, series, zones, bars, caption } = this.owner;
+    const { chart, series, zones, bars, caption, gone } = this.owner;
     if (!chart || !series) return;
     const ts = chart.timeScale();
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
@@ -22,6 +22,34 @@ class Renderer implements IPrimitivePaneRenderer {
         ctx.fillStyle = "#d9b44a";
         ctx.fillText(caption, mediaSize.width - 4, 10);
         labels.push({ x: mediaSize.width - 4, y: 10, w: ctx.measureText(caption).width + 12 });
+      }
+      // zones that are gone: a faint box from where each formed to the candle that ended it, under the standing ones
+      for (const { z, from, to } of gone) {
+        const y1 = series.priceToCoordinate(z.proximal);
+        const y2 = series.priceToCoordinate(z.distal);
+        const x1 = ts.timeToCoordinate(from);
+        const x2 = ts.timeToCoordinate(to);
+        if (y1 == null || y2 == null || x1 == null || x2 == null || x2 < 0 || x1 > mediaSize.width) continue;
+        const top = Math.min(y1, y2);
+        const height = Math.max(1, Math.abs(y2 - y1));
+        const width = Math.max(2, x2 - x1);
+        const rgb = RGB[z.type];
+        ctx.fillStyle = `rgba(${rgb}, 0.07)`;
+        ctx.fillRect(x1, top, width, height);
+        ctx.strokeStyle = `rgba(${rgb}, 0.4)`;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 3]);
+        ctx.strokeRect(x1, top, width, height);
+        ctx.setLineDash([]);
+        const used = z.touched.length > 1 && z.touched[z.touched.length - 1] === z.until;
+        const text = `${TF_NAME[z.tf]} ${used ? "used up" : "broken"}`;
+        const w = ctx.measureText(text).width;
+        const ly = top + height / 2;
+        const lx = Math.min(x1 + width, mediaSize.width) - 3;
+        if (width < w + 6 || height < 9 || ly < 0 || ly > mediaSize.height || labels.some((u) => Math.abs(u.y - ly) < 11 && lx > u.x - u.w && lx - w < u.x)) continue;
+        labels.push({ x: lx, y: ly, w: w + 6 });
+        ctx.fillStyle = `rgba(${rgb}, 0.65)`;
+        ctx.fillText(text, lx, ly);
       }
       for (const z of zones) {
         const y1 = series.priceToCoordinate(z.proximal);
@@ -69,7 +97,16 @@ export class ZonesPrimitive implements ISeriesPrimitive<Time> {
   chart: IChartApi | null = null;
   series: ISeriesApi<SeriesType> | null = null;
   private view: IPrimitivePaneView;
-  constructor(public zones: Zone[], public bars: { date: string; time: Time; high: number; low: number }[], public caption = "") {
+  gone: { z: Zone; from: Time; to: Time }[] = [];
+  constructor(public zones: Zone[], public bars: { date: string; time: Time; high: number; low: number }[], public caption = "", broken: Zone[] = []) {
+    for (const z of broken) {
+      // worked out once: the first candle of the zone and the last one up to the day it ended
+      if (!bars.length || !z.until || z.until < bars[0].date) continue;
+      const from = bars.find((b) => b.date >= z.from);
+      let i = bars.length - 1;
+      while (i > 0 && bars[i].date > z.until) i--;
+      if (from) this.gone.push({ z, from: from.time, to: bars[i].time });
+    }
     const renderer = new Renderer(this);
     this.view = { zOrder: () => "bottom", renderer: () => renderer };
   }

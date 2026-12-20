@@ -8,13 +8,14 @@ export interface ZoneCfg {
   tfs: Zone["tf"][];
   freshOnly: boolean;
   volOnly: boolean;
+  broken: boolean; // also draw, faintly, the zones price has since gone through
   minScore: number;
   perSide: number;
 }
 const KEY = "chartZones";
 const ORDER: Zone["tf"][] = ["d", "w", "m", "q", "h", "y"];
 const LONG: Record<Zone["tf"], string> = { d: "Daily", w: "Weekly", m: "Monthly", q: "Quarterly", h: "Half-yearly", y: "Yearly" };
-const DEFAULT: ZoneCfg = { on: false, tfs: ["w", "m"], freshOnly: false, volOnly: false, minScore: 0, perSide: 2 };
+const DEFAULT: ZoneCfg = { on: false, tfs: ["w", "m"], freshOnly: false, volOnly: false, broken: false, minScore: 0, perSide: 2 };
 export const VOL_BACKED = 1.5; // × normal volume on the move away
 const KEEP = 8; // nearest zones per side and timeframe, before the menu's own filters
 
@@ -51,6 +52,21 @@ function distinct(zones: Zone[]): Zone[] {
       const khi = Math.max(k.proximal, k.distal);
       return Math.min(hi, khi) - Math.max(lo, klo) > 0.5 * Math.min(hi - lo, khi - klo);
     });
+    if (!covered) kept.push(z);
+  }
+  return kept;
+}
+
+// Zones that are gone (broken, or used up by a second visit), as formed. Zones of one side in the same prices that formed within a month
+// of each other are one area: only the widest is kept. "Fresh only" and "Nearest" do not apply to these.
+function removed(zones: Zone[], view: ZoneView | null): Zone[] {
+  const gone = zones.filter((z) => z.until && (!view || z.until <= view.end));
+  const height = (z: Zone) => Math.abs(z.proximal - z.distal);
+  const kept: Zone[] = [];
+  for (const z of gone.map((z) => ({ ...z, score: score({ ...z, tests: 0 }, view?.end ?? null) })).sort((a, b) => height(b) - height(a))) {
+    const lo = Math.min(z.proximal, z.distal);
+    const hi = Math.max(z.proximal, z.distal);
+    const covered = kept.some((k) => Math.abs(Date.parse(z.from) - Date.parse(k.from)) <= 30 * 86400_000 && Math.min(hi, Math.max(k.proximal, k.distal)) - Math.max(lo, Math.min(k.proximal, k.distal)) > 0.5 * (hi - lo));
     if (!covered) kept.push(z);
   }
   return kept;
@@ -97,6 +113,12 @@ export function useZones(symbol: string, chartTf: "d" | "w" | "m", view: ZoneVie
       }
     return out;
   }, [ready, got, price, view?.end, cfg.freshOnly, cfg.volOnly, cfg.minScore, cfg.perSide]); // eslint-disable-line react-hooks/exhaustive-deps
+  const broken = useMemo(() => {
+    if (!ready || !cfg.broken) return [];
+    const out: Zone[] = [];
+    for (const tf of ORDER) for (const type of ["demand", "supply"] as const) out.push(...removed(got.zones.filter((z) => z.tf === tf && z.type === type), view));
+    return out.filter((z) => (!cfg.volOnly || (z.vol ?? 0) >= VOL_BACKED) && (z.score ?? 0) >= cfg.minScore);
+  }, [ready, got, view?.end, cfg.broken, cfg.volOnly, cfg.minScore]); // eslint-disable-line react-hooks/exhaustive-deps
   function update(patch: Partial<ZoneCfg>) {
     const next = { ...cfg, ...patch };
     setCfg(next);
@@ -106,7 +128,7 @@ export function useZones(symbol: string, chartTf: "d" | "w" | "m", view: ZoneVie
       // best-effort
     }
   }
-  return { cfg, update, zones, allowed, price, asOf: cfg.on && view ? view.date : null, loading: key !== "" && !ready, error: ready ? got.error : undefined };
+  return { cfg, update, zones, broken, allowed, price, asOf: cfg.on && view ? view.date : null, loading: key !== "" && !ready, error: ready ? got.error : undefined };
 }
 
 export default function ZonesMenu({ z }: { z: ReturnType<typeof useZones> }) {
@@ -165,6 +187,10 @@ export default function ZonesMenu({ z }: { z: ReturnType<typeof useZones> }) {
                 <input type="checkbox" checked={cfg.volOnly} onChange={(e) => update({ volOnly: e.target.checked })} />
                 High volume only
               </label>
+              <label className="flex items-center gap-2 cursor-pointer" title="Zones price has since gone through, or used up by a second visit, drawn faintly from where they formed to where they ended. The Score and High volume filters apply to them.">
+                <input type="checkbox" checked={cfg.broken} onChange={(e) => update({ broken: e.target.checked })} />
+                Show broken zones
+              </label>
               <label className="flex items-center gap-1" title="GTF trade score: freshness, strength of the move away, number of base candles">
                 Score
                 <select value={cfg.minScore} onChange={(e) => update({ minScore: Number(e.target.value) })} className="border border-[#363a45] bg-[#131722] rounded px-1 py-0.5">
@@ -192,6 +218,7 @@ export default function ZonesMenu({ z }: { z: ReturnType<typeof useZones> }) {
               {z.error && <div className="text-[#d9894a]">{z.error}</div>}
               {z.asOf && <div className="mb-1 text-[#d9b44a]">As they stood on {zoneDay(z.asOf)}, the right edge of your view. Scroll to the latest candle for today's.</div>}
               {cfg.on && !z.loading && !z.error && listed.length === 0 && <div className="text-[#787b86]">No zone found for these timeframes.</div>}
+              {cfg.broken && !z.loading && !z.error && <div className="mb-1 text-[#787b86]">Broken and used-up zones are drawn faintly (not listed here).</div>}
               {listed.map((x) => (
                 <div key={`${x.tf}${x.type}${x.from}${x.proximal}`} className="flex items-center gap-2 py-0.5" title={`${x.pattern}, ${x.bases ? `${x.bases} base candle(s) from ${x.from}` : `no base candle, from ${x.from}`}. ${x.tests ? "Tested once" : "Fresh"}. ${x.gap ? "Left with a gap. " : ""}${x.closing ? "Closed beyond the leg-in" : "Did not close beyond the leg-in"}. Volume: ${x.vol == null ? "not enough history" : `${x.vol}× normal on the move away`}${x.base_vol == null ? "" : `, ${x.base_vol}× in the base`}`}>
                   <span className="w-6 font-semibold" style={{ color: x.type === "demand" ? "#389d8b" : "#d15460" }}>{TF_NAME[x.tf]}</span>

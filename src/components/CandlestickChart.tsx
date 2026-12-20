@@ -254,6 +254,7 @@ export default function CandlestickChart({
   trades,
   zones,
   zonesAsOf,
+  brokenZones,
   onView,
 }: {
   bars: ChartBar[];
@@ -269,6 +270,7 @@ export default function CandlestickChart({
   trades?: { date: string; side: "B" | "S" | "AVG"; qty?: number; price?: number }[]; // your ledger trades for this stock (AVG = average buy date of what you hold)
   zones?: Zone[]; // demand / supply zones to shade behind the candles
   zonesAsOf?: string | null; // set when those zones are a past date's, to say so on the chart
+  brokenZones?: Zone[]; // zones that are gone, drawn faintly from where each formed to where it ended
   onView?: (v: ZoneView | null) => void; // where the right edge of the view is; null while the latest candle shows
   drawKey?: string; // stock symbol: switches the drawing tools on and keys the saved drawings
 }) {
@@ -659,15 +661,15 @@ export default function CandlestickChart({
 
   // the zones are a layer of their own, so switching them never rebuilds the chart
   useEffect(() => {
-    if (!handle || !bars.length || (!zones?.length && !zonesAsOf)) return;
+    if (!handle || !bars.length || (!zones?.length && !brokenZones?.length && !zonesAsOf)) return;
     const caption = zonesAsOf ? `${zones?.length ? "Zones" : "No zones"} as on ${zoneDay(zonesAsOf)}` : "";
-    const layer = new ZonesPrimitive(zones ?? [], bars.map((b) => ({ date: b.date, time: toUnixSeconds(b.date), high: b.high, low: b.low })), caption);
+    const layer = new ZonesPrimitive(zones ?? [], bars.map((b) => ({ date: b.date, time: toUnixSeconds(b.date), high: b.high, low: b.low })), caption, brokenZones);
     handle.series.attachPrimitive(layer);
     return () => {
       // a removed chart takes its layers with it; touching it again throws "Object is disposed"
       if (liveChart.current === handle.chart) handle.series.detachPrimitive(layer);
     };
-  }, [handle, zones, zonesAsOf, bars]);
+  }, [handle, zones, brokenZones, zonesAsOf, bars]);
 
   const idx = hoverDate != null && byDate.has(hoverDate) ? (byDate.get(hoverDate) as number) : bars.length - 1;
   const cur = bars[idx];

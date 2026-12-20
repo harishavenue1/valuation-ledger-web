@@ -802,6 +802,7 @@ export default function PortfolioCharts() {
                 trades={trades}
                 zones={zoneTool.zones}
                 zonesAsOf={zoneTool.asOf}
+                brokenZones={zoneTool.broken}
                 onView={zoneTool.cfg.on ? setView : undefined}
                 pickMode={pickIdx != null}
                 onPick={(d) => {
