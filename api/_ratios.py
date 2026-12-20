@@ -423,5 +423,11 @@ def build(budget_s=60):
         if "pe" in row or "pb" in row:
             valuation.append(row)
     history = {**stats, "first": recs[0]["d"] if recs else None, "last": recs[-1]["d"] if recs else None}
-    return blocks, {"valuation": valuation, "silver": silver_info, "history": history,
+    try:  # the Checklist tab; a failure there must not lose the ratios
+        from _checklist import build as build_checklist
+
+        checklist = build_checklist(recs, col, SECTORS)
+    except Exception as e:
+        checklist = {"rows": [], "error": f"{type(e).__name__}: {e}"}
+    return blocks, {"valuation": valuation, "silver": silver_info, "history": history, "checklist": checklist,
                     "divergence": {"rows": divergence, "as_of": ddays[-1] if ddays else None, "days": len(ddays)}}

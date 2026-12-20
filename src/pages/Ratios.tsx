@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useData, useScreeners } from "../App";
 import RunButton from "../components/RunButton";
 import { MethodologyNote, ScreenerLoading } from "../components/ScreenerTable";
+import SectorChecklist from "./SectorChecklist";
 import { channelSince, LEADER_GROUPS, rankSectors, ratioView, silverView, valuationView, type View } from "./ratioViews";
 
 // 2026-11-29 — "create a ratios page and include all mentioned here" (StrategicAlpha Weekly Community Connect, 28 Nov 2026, youtube irvL9YJACyE),
@@ -464,7 +465,7 @@ function DivergenceSection({ data, rows }: { data: { rows: DivRow[]; as_of: stri
 }
 
 // the open tab lives in the address (?tab=sectors), so it survives a refresh and can be bookmarked
-const TABS: [string, string][] = [["ratios", "Index ratios"], ["sectors", "Sector leaders"], ["divergence", "Divergence"], ["metals", "Gold & silver"], ["valuation", "Index valuations"]];
+const TABS: [string, string][] = [["ratios", "Index ratios"], ["sectors", "Sector leaders"], ["divergence", "Divergence"], ["checklist", "Checklist"], ["metals", "Gold & silver"], ["valuation", "Index valuations"]];
 
 export default function Ratios() {
   const { bundle } = useData();
@@ -512,7 +513,7 @@ export default function Ratios() {
           </button>
         ))}
       </div>
-      <div className={`flex flex-wrap items-center gap-1.5 mb-3 ${tab === "divergence" ? "hidden" : ""}`}>
+      <div className={`flex flex-wrap items-center gap-1.5 mb-3 ${tab === "divergence" || tab === "checklist" ? "hidden" : ""}`}>
         <span className="text-xs text-slate-500">Range:</span>
         {RANGES.map(([k, l]) => <button key={k} className={chip(range === k)} onClick={() => setRange(k)}>{l}</button>)}
       </div>
@@ -523,6 +524,7 @@ export default function Ratios() {
           {tab === "ratios" && <RatioSection sec={LARGE_CAPS} byId={byId} from={from} />}
           {tab === "sectors" && <SectorSection rows={entry.rows} from={from} />}
           {tab === "divergence" && <DivergenceSection data={entry.divergence} rows={entry.rows} />}
+          {tab === "checklist" && <SectorChecklist data={entry.checklist} />}
           {tab === "metals" && (
             <RatioSection sec={ALLOCATION} byId={byId} from={from}>
               {entry.silver && <SilverCard s={entry.silver} from={from} />}

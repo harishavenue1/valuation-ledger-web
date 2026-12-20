@@ -452,6 +452,9 @@ export const api = {
     req("/api/watchlist", { method: "POST", body: JSON.stringify({ action, tickers }) }),
 
   getJournal: (): Promise<{ checklist: any[] | null; entries: any[]; sells?: any[]; inbox?: any[]; portfolio?: { value: number; as_of: string; weights: Record<string, number>; holdings?: Record<string, { qty: number; avg: number | null; ltp: number | null }> } }> => req("/api/watchlist?journal=1"),
+  getSectorNotes: (): Promise<{ notes: Record<string, { cause: string; review: string; updated: string }> }> => req("/api/watchlist?sector_notes=1"),
+  saveSectorNote: (key: string, cause: string, review: string): Promise<{ notes: Record<string, { cause: string; review: string; updated: string }> }> =>
+    req("/api/watchlist", { method: "POST", body: JSON.stringify({ action: "sector_note", key, cause, review }) }),
   getLiveQuotes: (symbols: string[]): Promise<{ quotes: Record<string, { price: number; prev: number; date: string; day: number }> }> => req(`/api/momentum_screeners?live_quotes=${symbols.map(encodeURIComponent).join(",")}`),
   ackJournal: (ids: string[]): Promise<{ ok: boolean }> => req("/api/watchlist", { method: "POST", body: JSON.stringify({ action: "journal_ack", tickers: [], ids }) }),
   setJournal: (journal: { checklist: any[] | null; entries: any[]; sells?: any[] }): Promise<{ ok: boolean }> =>

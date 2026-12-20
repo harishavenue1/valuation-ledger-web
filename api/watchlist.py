@@ -216,6 +216,9 @@ class handler(BaseHTTPRequestHandler):
                     }
                 send_json(self, 200, doc)
                 return
+            if parse_qs(urlparse(self.path).query).get("sector_notes"):
+                send_json(self, 200, {"notes": get_meta(conn, "sector_notes", {})})
+                return
             if parse_qs(urlparse(self.path).query).get("fundoo"):  # the Fundoo page's saved growth estimates
                 send_json(self, 200, get_meta(conn, "fundoo", {"growth": {}}))
                 return
@@ -303,6 +306,27 @@ class handler(BaseHTTPRequestHandler):
                     doc["days"].pop(d, None)
                 set_meta(conn, "sharpe_actual", doc)
                 send_json(self, 200, doc)
+            finally:
+                conn.close()
+            return
+        if action == "sector_note":  # Ratios -> Checklist: the user's own answers to questions 5 (cause) and 8 (review)
+            key, cause, review = body.get("key"), body.get("cause", ""), body.get("review", "")
+            if not (isinstance(key, str) and 0 < len(key) <= 30 and isinstance(cause, str) and isinstance(review, str) and len(cause) <= 2000 and len(review) <= 2000):
+                send_json(self, 400, {"error": "sector_note needs a key and short cause / review text"})
+                return
+            conn = get_conn()
+            try:
+                from datetime import date as _d
+                notes = get_meta(conn, "sector_notes", {})
+                if cause.strip() or review.strip():
+                    notes[key] = {"cause": cause.strip(), "review": review.strip(), "updated": _d.today().isoformat()}
+                else:
+                    notes.pop(key, None)
+                if len(notes) > 100:
+                    send_json(self, 400, {"error": "too many notes"})
+                    return
+                set_meta(conn, "sector_notes", notes)
+                send_json(self, 200, {"notes": notes})
             finally:
                 conn.close()
             return
