@@ -623,7 +623,7 @@ export default function CandlestickChart({
   // the zones are a layer of their own, so switching them never rebuilds the chart
   useEffect(() => {
     if (!handle || !zones?.length || !bars.length) return;
-    const layer = new ZonesPrimitive(zones, bars.map((b) => ({ date: b.date, time: toUnixSeconds(b.date) })));
+    const layer = new ZonesPrimitive(zones, bars.map((b) => ({ date: b.date, time: toUnixSeconds(b.date), high: b.high, low: b.low })));
     handle.series.attachPrimitive(layer);
     return () => {
       // a removed chart takes its layers with it; touching it again throws "Object is disposed"

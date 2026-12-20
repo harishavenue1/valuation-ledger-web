@@ -8,6 +8,8 @@ The standard leg-base-leg method, written from the public description of it (GTF
   lines            proximal = the base bodies' edge nearest price; distal = the far wick of base + leg-out (+ leg-in for a reversal)
   departure        price must travel at least twice the zone's height before coming back
   status           fresh = never revisited, tested N = revisited N times, gone once a close goes past the distal line
+  volume           shown, never used to drop a zone: the biggest volume on the move away (and the base's average),
+                   each against the average of the 20 candles before the leg-out
 Underscore-prefixed: a helper module, not an API route.
 """
 import time
@@ -17,7 +19,8 @@ import requests
 
 MAX_BASE = 6
 MIN_DEPARTURE = 2.0  # times the zone's height
-KEEP = 5  # nearest zones per side and timeframe
+KEEP = 8  # nearest zones per side and timeframe (the chart can filter further)
+VOL_LOOK = 20  # candles of normal volume before the leg-out
 _EPOCH = datetime(1970, 1, 1)
 _LONG = {}  # {ticker: (fetched_at, rows)} long monthly history, small and bounded
 
@@ -27,8 +30,23 @@ def _exciting(r):
     return h > l and abs(c - o) > 0.5 * (h - l)
 
 
+def volume_ratios(rows, k, base, last):
+    """(move away, base) volume against normal; None without at least 10 earlier candles that traded."""
+    before = [r[5] for r in rows[max(0, k - VOL_LOOK):k] if len(r) > 5 and r[5]]
+    if len(before) < 10:
+        return None, None
+    normal = sum(before) / len(before)
+    up = rows[k][4] > rows[k][1]
+    move, m = [], k
+    while m <= last and _exciting(rows[m]) and (rows[m][4] > rows[m][1]) == up:  # the leg-out and the strong candles that follow it
+        move.append(rows[m][5] if len(rows[m]) > 5 else 0)
+        m += 1
+    calm = [b[5] for b in base if len(b) > 5 and b[5]]
+    return (round(max(move) / normal, 1) if move and max(move) else None), (round(sum(calm) / len(calm) / normal, 1) if calm else None)
+
+
 def detect(rows, forming=False):
-    """rows: [(epoch, o, h, l, c, ...)] oldest first. forming: the last candle is still open, so it cannot complete a zone."""
+    """rows: [(epoch, o, h, l, c, v)] oldest first. forming: the last candle is still open, so it cannot complete a zone."""
     n = len(rows)
     last_legout = n - 2 if forming else n - 1
     out = []
@@ -82,7 +100,8 @@ def detect(rows, forming=False):
             else:
                 inside = False
         if not broken and best >= MIN_DEPARTURE * height:
-            out.append({"type": kind, "pattern": pattern, "proximal": round(proximal, 2), "distal": round(distal, 2), "tests": tests,
+            vol, base_vol = volume_ratios(rows, k, base, last_legout)
+            out.append({"type": kind, "pattern": pattern, "proximal": round(proximal, 2), "distal": round(distal, 2), "tests": tests, "vol": vol, "base_vol": base_vol,
                         "from": (_EPOCH + timedelta(seconds=base[0][0])).strftime("%Y-%m-%d")})
         i = k  # the leg-out can be the next zone's leg-in
     return out
@@ -113,11 +132,12 @@ def nearest(zones, price):
 def aggregate(monthly, months):
     """Monthly rows -> calendar periods of `months` months (1, 3, 6, 12), keyed on the period's first day."""
     groups = {}
-    for t, o, h, l, c, *_ in monthly:
+    for t, o, h, l, c, *rest in monthly:
         d = (_EPOCH + timedelta(seconds=t)).date()
         key = date(d.year, (d.month - 1) // months * months + 1, 1)
         g = groups.get(key)
-        groups[key] = (o, h, l, c) if g is None else (g[0], max(g[1], h), min(g[2], l), c)
+        v = (rest[0] or 0) if rest else 0
+        groups[key] = (o, h, l, c, v) if g is None else (g[0], max(g[1], h), min(g[2], l), c, g[4] + v)
     return [(int((datetime(k.year, k.month, k.day) - _EPOCH).total_seconds()), *groups[k]) for k in sorted(groups)]
 
 
@@ -144,10 +164,10 @@ def long_monthly(ticker):
                          headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
         res = r.json()["chart"]["result"][0]
         q = res["indicators"]["quote"][0]
-        for t, o, h, l, c in zip(res["timestamp"], q["open"], q["high"], q["low"], q["close"]):
+        for t, o, h, l, c, v in zip(res["timestamp"], q["open"], q["high"], q["low"], q["close"], q["volume"]):
             if None not in (o, h, l, c):
                 d = datetime.utcfromtimestamp(t + 19800)  # stamped at IST midnight
-                rows.append((int((datetime(d.year, d.month, 1) - _EPOCH).total_seconds()), o, h, l, c))
+                rows.append((int((datetime(d.year, d.month, 1) - _EPOCH).total_seconds()), o, h, l, c, v or 0))
     except Exception:
         return []
     if len(_LONG) >= 40:
@@ -169,12 +189,12 @@ def with_history(recent, long):
     if ratios[-1] - ratios[0] > 0.1 * ratio:
         return recent
     first = recent[1][0]  # the chart's first month is partial
-    older = [(t, o * ratio, h * ratio, l * ratio, c * ratio) for t, o, h, l, c in long if t < first]
+    older = [(t, o * ratio, h * ratio, l * ratio, c * ratio, v / ratio) for t, o, h, l, c, v in long if t < first]  # a re-based price re-bases share counts
     return older + [r for r in recent if r[0] >= first]
 
 
 def rows_of(bars):
-    return [(int((datetime.strptime(b["date"], "%Y-%m-%d") - _EPOCH).total_seconds()), b["open"], b["high"], b["low"], b["close"]) for b in bars]
+    return [(int((datetime.strptime(b["date"], "%Y-%m-%d") - _EPOCH).total_seconds()), b["open"], b["high"], b["low"], b["close"], b.get("volume") or 0) for b in bars]
 
 
 def build(tfs, daily, weekly, long):

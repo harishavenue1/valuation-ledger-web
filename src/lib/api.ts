@@ -110,6 +110,8 @@ export interface Zone {
   proximal: number; // the edge price meets first
   distal: number; // a close beyond this removes the zone
   tests: number; // times price has come back
+  vol: number | null; // biggest volume on the move away, × normal
+  base_vol: number | null; // the base candles' average volume, × normal
   from: string;
 }
 

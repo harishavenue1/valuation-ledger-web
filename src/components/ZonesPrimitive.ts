@@ -16,7 +16,8 @@ class Renderer implements IPrimitivePaneRenderer {
       ctx.font = FONT;
       ctx.textAlign = "right";
       ctx.textBaseline = "middle";
-      const labels: { x: number; y: number }[] = []; // labels already written, so stacked zones stay readable
+      const tags = [series.priceToCoordinate(Math.max(...bars.map((b) => b.high))), series.priceToCoordinate(Math.min(...bars.map((b) => b.low)))];
+      const labels: { x: number; y: number; w: number }[] = []; // labels already written, so stacked zones stay readable
       for (const z of zones) {
         const y1 = series.priceToCoordinate(z.proximal);
         const y2 = series.priceToCoordinate(z.distal);
@@ -41,13 +42,17 @@ class Renderer implements IPrimitivePaneRenderer {
         let ly = top + height / 2;
         if (ly < 0 || ly > mediaSize.height) continue;
         let lx = mediaSize.width - 4;
-        const text = `${TF_NAME[z.tf]} ${z.type} · ${z.tests ? `tested ${z.tests}×` : "fresh"}`;
+        const text = `${TF_NAME[z.tf]} ${z.tests ? `tested ${z.tests}×` : "fresh"}${z.vol == null ? "" : ` · vol ${z.vol}×`}`; // green / red already says demand / supply
+        const w = ctx.measureText(text).width + 12;
+        // the chart's own "High" / "Low" tags sit at the right edge: step left of them
+        if (tags.some((t) => t != null && Math.abs(t - ly) < 11)) lx -= 44;
         // a label that would sit on another moves left while it stays inside its own box, otherwise down a line
-        while (labels.some((u) => Math.abs(u.y - ly) < 11 && Math.abs(u.x - lx) < 112)) {
-          if (lx - 224 > x) lx -= 112;
+        const clash = () => labels.find((u) => Math.abs(u.y - ly) < 11 && lx > u.x - u.w && lx - w < u.x); // labels are right-aligned: they span x - w to x
+        for (let hit = clash(); hit; hit = clash()) {
+          if (hit.x - hit.w - w > x) lx = hit.x - hit.w;
           else ly += 11;
         }
-        labels.push({ x: lx, y: ly });
+        labels.push({ x: lx, y: ly, w });
         ctx.fillStyle = `rgba(${rgb}, 1)`;
         ctx.fillText(text, lx, ly);
       }
@@ -59,7 +64,7 @@ export class ZonesPrimitive implements ISeriesPrimitive<Time> {
   chart: IChartApi | null = null;
   series: ISeriesApi<SeriesType> | null = null;
   private view: IPrimitivePaneView;
-  constructor(public zones: Zone[], public bars: { date: string; time: Time }[]) {
+  constructor(public zones: Zone[], public bars: { date: string; time: Time; high: number; low: number }[]) {
     const renderer = new Renderer(this);
     this.view = { zOrder: () => "bottom", renderer: () => renderer };
   }
