@@ -86,7 +86,7 @@ export interface LineVisibility {
   // lives in the same settings object/panel/localStorage entry as
   // everything else here rather than its own separate piece of state.
   rs: boolean; // the two Relative Strength (vs Nifty 500) panes
-  avgBuy: boolean; // a line at your average buy price (held stocks)
+  avgBuy: boolean; // a price-axis tag at your average buy price (held stocks)
   tradeMarks: boolean; // your buys and sells from the ledger, pinned to their bar
   logScale: boolean;
 }
@@ -538,7 +538,7 @@ export default function CandlestickChart({
       setHoverDate(new Date(t * 1000).toISOString().slice(0, 10));
     });
 
-    // your average buy price, with the gain/loss against the latest close in its label
+    // your average buy price, with the gain/loss against the latest close in its label: a tag on the price axis only, no line across the chart
     if (avgPrice && avgPrice > 0 && lines.avgBuy !== false) {
       const last = bars[bars.length - 1]?.close;
       const pl = last ? ((last / avgPrice - 1) * 100) : null;
@@ -547,6 +547,7 @@ export default function CandlestickChart({
         color: LEVEL_LINE_COLOR,
         lineWidth: 1,
         lineStyle: 0,
+        lineVisible: false,
         axisLabelVisible: true,
         axisLabelColor: "#1f4f9e",
         axisLabelTextColor: "#e3eeff",
