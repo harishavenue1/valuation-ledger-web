@@ -4,6 +4,8 @@ import { ChartBar, ChartLevel } from "../lib/api";
 import { BandSeries } from "./BandSeries";
 import { MarkerEvent, MarkersPrimitive } from "./ChartMarkers";
 import { TradeMark, TradeMarksPrimitive } from "./TradeMarks";
+import { ZonesPrimitive } from "./ZonesPrimitive";
+import { Zone } from "../lib/api";
 import { AnchorSpec, computeAvwap } from "../lib/avwap";
 import ChartDrawings, { ChartHandle, TOOLBAR_W } from "./ChartDrawings";
 import { DEFAULT_IND, IndSettings, hexA } from "../lib/indicator";
@@ -249,6 +251,7 @@ export default function CandlestickChart({
   tf = "w",
   avgPrice = null,
   trades,
+  zones,
 }: {
   bars: ChartBar[];
   lines?: LineVisibility;
@@ -261,9 +264,11 @@ export default function CandlestickChart({
   tf?: "d" | "w" | "m";
   avgPrice?: number | null; // your average buy price when you hold the stock
   trades?: { date: string; side: "B" | "S" | "AVG"; qty?: number; price?: number }[]; // your ledger trades for this stock (AVG = average buy date of what you hold)
+  zones?: Zone[]; // demand / supply zones to shade behind the candles
   drawKey?: string; // stock symbol: switches the drawing tools on and keys the saved drawings
 }) {
   const [handle, setHandle] = useState<ChartHandle | null>(null);
+  const liveChart = useRef<ChartHandle["chart"] | null>(null); // the chart that has not been removed yet
   useEffect(() => {
     onReady?.(handle);
   }, [handle]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -319,6 +324,7 @@ export default function CandlestickChart({
         handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
         handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       });
+      liveChart.current = chart;
       setUpSeries(chart);
       if (candleRef) setHandle({ chart, series: candleRef, container });
     }
@@ -608,10 +614,22 @@ export default function CandlestickChart({
       resizeObserver.disconnect();
       cancelAnimationFrame(zoomRaf);
       container.removeEventListener("wheel", onWheel, { capture: true });
+      liveChart.current = null;
       chart?.remove();
       setHandle(null);
     };
   }, [bars, lines, levels, anchorsKey, indKey, avgPrice, tradesKey]);
+
+  // the zones are a layer of their own, so switching them never rebuilds the chart
+  useEffect(() => {
+    if (!handle || !zones?.length || !bars.length) return;
+    const layer = new ZonesPrimitive(zones, bars.map((b) => ({ date: b.date, time: toUnixSeconds(b.date) })));
+    handle.series.attachPrimitive(layer);
+    return () => {
+      // a removed chart takes its layers with it; touching it again throws "Object is disposed"
+      if (liveChart.current === handle.chart) handle.series.detachPrimitive(layer);
+    };
+  }, [handle, zones, bars]);
 
   const idx = hoverDate != null && byDate.has(hoverDate) ? (byDate.get(hoverDate) as number) : bars.length - 1;
   const cur = bars[idx];

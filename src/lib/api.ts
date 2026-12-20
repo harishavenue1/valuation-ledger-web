@@ -103,6 +103,16 @@ export interface ChartLevel {
   price: number;
   date: string; // the bar that made the high
 }
+export interface Zone {
+  tf: "d" | "w" | "m" | "q" | "h" | "y";
+  type: "demand" | "supply";
+  pattern: "DBR" | "RBR" | "RBD" | "DBD";
+  proximal: number; // the edge price meets first
+  distal: number; // a close beyond this removes the zone
+  tests: number; // times price has come back
+  from: string;
+}
+
 export interface ChartResponse {
   symbol: string;
   range: string;
@@ -384,6 +394,10 @@ export const api = {
   // useScreeners/getScreeners.
   getChartData: (symbol: string, range: "6mo" | "1y" | "2y" | "5y" = "2y", tf: "d" | "w" | "m" = "w", inputs?: Record<string, number> | null): Promise<ChartResponse> =>
     req(`/api/momentum_screeners?chart_symbol=${encodeURIComponent(symbol)}&range=${range}&tf=${tf}${inputs ? `&ind=${encodeURIComponent(JSON.stringify(inputs))}` : ""}`),
+
+  // Demand / supply zones for the chart (api/_zones.py)
+  getZones: (symbol: string, tfs: string): Promise<{ zones: Zone[]; price: number | null; as_of: string | null }> =>
+    req(`/api/momentum_screeners?chart_zones=${encodeURIComponent(symbol)}&tfs=${tfs}`),
 
   // NSE / BSE listings for the chart's symbol box, for stocks outside the app's own lists
   searchSymbols: (q: string): Promise<{ results: { symbol: string; name: string; exchange: "NSE" | "BSE" }[] }> =>

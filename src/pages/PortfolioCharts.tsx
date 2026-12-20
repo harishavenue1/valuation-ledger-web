@@ -9,6 +9,7 @@ import { ChartHandle, prefetchDrawings } from "../components/ChartDrawings";
 import { EyeIcon } from "../components/icons";
 import IndicatorSettings from "../components/IndicatorSettings";
 import { IndSettings, loadInd, ribbonLens, saveInd, serverInputs } from "../lib/indicator";
+import ZonesMenu, { useZones } from "../components/ZonesMenu";
 import CandlestickChart, { DEFAULT_LINE_VISIBILITY, LEVEL_COLORS, LineVisibility, visibleLevels } from "../components/CandlestickChart";
 import { MethodologyNote, Signed, fmtNum } from "../components/ScreenerTable";
 import { buildTechMom } from "../lib/techMom";
@@ -303,6 +304,7 @@ export default function PortfolioCharts() {
     setTf(next);
     setRange(next === "d" ? "1y" : next === "w" ? "5y" : "5y");
   }
+  const zoneTool = useZones(symbol, tf);
   const [data, setData] = useState<ChartResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -619,6 +621,7 @@ export default function PortfolioCharts() {
                 <EyeIcon off={ind.hidden} size={16} />
               </button>
             </div>
+            <ZonesMenu z={zoneTool} />
             <div className="w-px h-5 bg-[#2a2e39] mx-1.5" />
             <div id="chart-draw-slot" className="flex items-center gap-0.5 min-w-0 overflow-x-auto" style={{ scrollbarWidth: "none" }} />
             {symbol && (
@@ -788,6 +791,7 @@ export default function PortfolioCharts() {
                 tf={tf}
                 avgPrice={avgPrice}
                 trades={trades}
+                zones={zoneTool.zones}
                 pickMode={pickIdx != null}
                 onPick={(d) => {
                   if (pickIdx == null) return;

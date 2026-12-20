@@ -7558,6 +7558,30 @@ class handler(BaseHTTPRequestHandler):
             send_json(self, 200, {"results": _chart_symbol_search(search)})
             return
 
+        zones_symbol = (query.get("chart_zones") or [None])[0]
+        if zones_symbol:  # Charts -> Zones: demand / supply zones, only when switched on (api/_zones.py)
+            from _zones import build as build_zones, long_monthly
+
+            sym = _chart_plain_symbol(zones_symbol.strip().upper())
+            tfs = "".join(c for c in "dwmqhy" if c in (query.get("tfs") or ["wm"])[0])
+            from concurrent.futures import ThreadPoolExecutor
+
+            need_long = bool(set(tfs) & set("mqhy"))
+            with ThreadPoolExecutor(max_workers=3) as ex:  # the three reads side by side
+                f_weekly = ex.submit(_run_chart_data, sym, "5y", "w")
+                f_daily = ex.submit(_run_chart_data, sym, "5y", "d") if "d" in tfs else None
+                f_long = ex.submit(long_monthly, f"{sym}.NS") if need_long else None
+                weekly = f_weekly.result()
+                daily = f_daily.result() if f_daily else None
+                long = f_long.result() if f_long else []
+            if weekly is None:
+                send_json(self, 404, {"error": f"No price data for {sym}"})
+                return
+            if need_long and weekly.get("bse_only"):
+                long = long_monthly(f"{sym}.BO")
+            send_json(self, 200, {"symbol": sym, **build_zones(tfs, (daily or {}).get("bars") or [], weekly["bars"], long)})
+            return
+
         chart_symbol = (query.get("chart_symbol") or [None])[0]
         if chart_symbol:
             range_param = (query.get("range") or ["2y"])[0]
