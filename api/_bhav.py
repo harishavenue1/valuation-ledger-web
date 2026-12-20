@@ -1139,6 +1139,8 @@ def compute_technicals(df, names, ath_extra=None):
             target = np.datetime64(pd.Timestamp(d_arr[-1]) - off)
             j = int(np.searchsorted(d_arr, target, side="right")) - 1
             out[key] = (c_arr[-1] / c_arr[j] - 1) * 100 if j >= 0 and c_arr[j] else None
+        j = int(np.searchsorted(d_arr, np.datetime64(f"{pd.Timestamp(d_arr[-1]).year}-01-01"), side="left")) - 1  # last close of the year before
+        out["ytd_pct"] = (c_arr[-1] / c_arr[j] - 1) * 100 if j >= 0 and c_arr[j] else None
         cal[sym] = out
 
     ath = df.groupby("symbol", sort=False)["h"].max()
@@ -1169,6 +1171,7 @@ def compute_technicals(df, names, ath_extra=None):
             "monthly_pct": _r2(cal[sym]["monthly_pct"]),
             "three_month_pct": _r2(cal[sym]["three_month_pct"]),
             "yearly_pct": _r2(cal[sym]["yearly_pct"]),
+            "ytd_pct": _r2(cal[sym]["ytd_pct"]),
             "w_pct_1w": pct(c, w["c1"]) if w is not None else None,
             "w_pct_1m": pct(c, w["c4"]) if w is not None else None,
             "w_pct_3m": pct(c, w["c13"]) if w is not None else None,
@@ -2630,7 +2633,7 @@ def chartist_all(symbols, sector_map=None, budget_s=100, extra=None):
         ath_px = round(r["price"] / (1 + r["pct_from_ath"] / 100), 2) if r.get("pct_from_ath") is not None else None
         base = {
             "symbol": sym, "name": r.get("name") or sym, "sector": (sector_map or {}).get(sym, ""), "price": r["price"], "change_pct": r.get("change_pct"),
-            "w_pct_1w": r.get("w_pct_1w"), "w_pct_1m": r.get("w_pct_1m"), "pct_3m": r.get("w_pct_3m"), "w_pct_16w": r.get("w_pct_16w"), "w_pct_33w": r.get("w_pct_33w"), "w_pct_52w": r.get("w_pct_52w"), "w_pct_16w_1w": r.get("w_pct_16w_1w"), "w_pct_33w_1w": r.get("w_pct_33w_1w"), "w_pct_52w_1w": r.get("w_pct_52w_1w"), "pct_from_52w_high": r.get("pct_from_52w_high"),
+            "w_pct_1w": r.get("w_pct_1w"), "w_pct_1m": r.get("w_pct_1m"), "pct_3m": r.get("w_pct_3m"), "w_pct_6m": r.get("w_pct_6m"), "ytd_pct": r.get("ytd_pct"), "w_pct_16w": r.get("w_pct_16w"), "w_pct_33w": r.get("w_pct_33w"), "w_pct_52w": r.get("w_pct_52w"), "w_pct_16w_1w": r.get("w_pct_16w_1w"), "w_pct_33w_1w": r.get("w_pct_33w_1w"), "w_pct_52w_1w": r.get("w_pct_52w_1w"), "pct_from_52w_high": r.get("pct_from_52w_high"),
             "pct_from_ath": r.get("pct_from_ath"), "ath_price": ath_px, "rs_3m": _rs, "rs_4w_ago": _ago, "rs_chg_4w": (_rs - _ago) if (_rs is not None and _ago is not None) else None,
             "rs_rating": _rs_percentile(sorted_comp, comp.get(sym), CHARTIST["min_universe"]),
             "market_cap_cr": r.get("market_cap_cr"), "turnover_30d_cr": r.get("turnover_cr"), "as_of": r.get("as_of"), "in750": sym in uni,

@@ -1,8 +1,9 @@
 import { useLayoutEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useData, useScreeners } from "../App";
 import { ChartLink, ScreenerLoading, Signed, fmtNum } from "../components/ScreenerTable";
 import { useWatchlist } from "../lib/useWatchlist";
+import SectorTracker from "./SectorTracker";
 
 // Technical Summary (2026-12-13): which sectors hold the most strong stocks, from two lists the app already has: the Technical page's RS 3M
 // percentile (chartistRs) and the Momentum page's rank (sharpeMomentum). Below the ranking, each sector's top 3 with their Technical data.
@@ -33,7 +34,34 @@ const byStrength = (a: Stock, b: Stock) =>
 
 const pct = (v: any) => (v === null || v === undefined ? <span className="text-slate-300">—</span> : <Signed v={v} digits={1} />);
 
+// the Tracker (sectors → stocks → chart) opens first; the ranking tables are the second tab (?view=summary)
 export default function TechSummary() {
+  const [params, setParams] = useSearchParams();
+  const view = params.get("view") === "summary" ? "summary" : "tracker";
+  return (
+    <div>
+      <div className="flex flex-wrap items-end gap-x-4 mb-3 border-b border-slate-200">
+        <h1 className="text-xl font-semibold pb-1">📋 Technical Summary</h1>
+        <div role="tablist" aria-label="Technical Summary views" className="flex gap-1">
+          {([["tracker", "Tracker"], ["summary", "Summary"]] as const).map(([k, l]) => (
+            <button
+              key={k}
+              role="tab"
+              aria-selected={view === k}
+              onClick={() => setParams(k === "tracker" ? {} : { view: k }, { replace: true })}
+              className={`px-3 py-1.5 text-sm -mb-px border-b-2 ${view === k ? "border-indigo-600 text-indigo-600 font-semibold" : "border-transparent text-slate-500 hover:text-slate-700"}`}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+      </div>
+      {view === "tracker" ? <SectorTracker /> : <SectorSummary />}
+    </div>
+  );
+}
+
+function SectorSummary() {
   const { bundle } = useData();
   const navigate = useNavigate();
   const watchlist = useWatchlist();
@@ -97,7 +125,6 @@ export default function TechSummary() {
 
   return (
     <div style={{ "--head": `${headerH}px` } as React.CSSProperties}>
-      <h1 className="text-xl font-semibold mb-1">📋 Technical Summary</h1>
       <p className="text-xs text-slate-500 mb-3">
         Sectors ranked by how many of their stocks have <b>RS 3M</b> above the cut-off (Technical page) or a <b>Momentum</b> rank inside the top N (Momentum page), with the
         best {PER_SECTOR} of each sector below: stocks in both lists first, then by RS 3M, then Momentum rank. Technical data as of {rsData?.as_of?.slice(0, 10) ?? "—"},
