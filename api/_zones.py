@@ -137,10 +137,33 @@ def detect(rows, forming=False):
         vol, base_vol = volume_ratios(rows, k, base, move)
         out.append({"type": kind, "pattern": pattern, "proximal": round(proximal, 2), "distal": round(distal, 2), "tests": len(touched), "vol": vol, "base_vol": base_vol,
                     "bases": len(base), "gap": _gap(rows, k) == sign, "strong_at": seen(move[1]) if len(move) > 1 else None,
-                    "closing": any(sign * (rows[m][4] - leg_in[opposite]) > 0 for m in move),
+                    "closing": any(sign * (rows[m][4] - leg_in[opposite]) > 0 for m in move), "left": left,
                     "from": day((base[0] if base else leg_in)[0]), "known": seen(k), "touched": touched, "until": until})
         i = k  # the leg-out can be the next zone's leg-in
     return out
+
+
+def score(z):
+    """GTF's trade score out of 7 as it stands today (the chart works out the same for past dates): freshness, move away, base candles."""
+    fresh = 3 if z["tests"] == 0 else 1.5
+    return fresh + (2 if z["gap"] or z["strong_at"] else 1) + (2 if z["bases"] <= 3 else 1)
+
+
+def nearest_fresh_demand(zones, price):
+    """The untested demand zone closest under (or around) the price, or None. Same pick as the chart: of the demand zones still
+    standing, one lying mostly inside a higher-scoring or newer one is dropped first."""
+    standing = [z for z in zones if z["type"] == "demand" and not z["until"]]
+    kept = []
+    for z in sorted(sorted(standing, key=lambda z: z["from"], reverse=True), key=score, reverse=True):
+        lo, hi = sorted((z["proximal"], z["distal"]))
+        for k in kept:
+            klo, khi = sorted((k["proximal"], k["distal"]))
+            if min(hi, khi) - max(lo, klo) > 0.5 * min(hi - lo, khi - klo):
+                break
+        else:
+            kept.append(z)
+    fresh = [z for z in kept if z["tests"] == 0 and price >= z["distal"]]
+    return min(fresh, key=lambda z: (max(0.0, price / z["proximal"] - 1), -score(z))) if fresh else None
 
 
 def aggregate(monthly, months):

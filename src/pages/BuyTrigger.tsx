@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useData, useScreeners } from "../App";
 import { Col, fmtNum, GenericTable, ScreenerLoading } from "../components/ScreenerTable";
 import { COLS as TECH_COLS } from "./ChartistScanner";
 import { useWatchlist } from "../lib/useWatchlist";
+import BuyTriggerZones from "./BuyTriggerZones";
 
 // 2026-12-06 — "add one page for buyTrigger with RS relative strength over CNX500, if periods 16, 33, 52 all above 0".
 // bharatTrader's Relative Strength indicator, (stock / stock[L]) / (Nifty 500 / Nifty 500[L]) - 1, at L = 16, 33 and 52 weeks. The Technical page's
@@ -47,6 +48,21 @@ type Chip = "trigger" | "all" | "mine";
 const CHIPS: [Chip, string][] = [["trigger", "Triggered"], ["all", "All 750"], ["mine", "My stocks"]];
 
 export default function BuyTrigger() {
+  const [params, setParams] = useSearchParams();
+  const zones = params.get("tab") === "zones";
+  const tab = (on: boolean) => `px-3 py-1.5 -mb-px border-b-2 ${on ? "border-indigo-600 text-indigo-600 font-medium" : "border-transparent text-slate-500 hover:text-slate-700"}`;
+  return (
+    <div>
+      <div className="flex gap-1 mb-3 border-b border-slate-200 text-sm">
+        <button className={tab(!zones)} onClick={() => setParams({}, { replace: true })}>Relative strength</button>
+        <button className={tab(zones)} onClick={() => setParams({ tab: "zones" }, { replace: true })}>Demand zones</button>
+      </div>
+      {zones ? <BuyTriggerZones /> : <RelativeStrength />}
+    </div>
+  );
+}
+
+function RelativeStrength() {
   const { bundle } = useData();
   const navigate = useNavigate();
   const watchlist = useWatchlist();

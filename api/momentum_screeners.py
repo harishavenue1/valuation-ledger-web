@@ -3357,6 +3357,62 @@ def _run_pf_fundamentals(symbols, name_map, sector_map):
     return {"label": "Holdings fundamentals", "push_rows": rows, "scanned": extra["held"], "skipped": extra["waiting"], "extra": extra}, None
 
 
+def _zone_watch_row(symbol):
+    """(state, row) for one stock: "ok" with its nearest fresh weekly demand zone, "none" without one, "failed" without prices."""
+    from _zones import build as build_zones, long_history, nearest_fresh_demand, score
+
+    try:
+        sym = _chart_plain_symbol(symbol)
+        candles, bse_only = _chart_rows(sym, "w")  # the candles Charts -> Zones reads, so the two agree
+        if not candles:
+            return "failed", None
+        weekly = [{"date": datetime.utcfromtimestamp(r[0]).strftime("%Y-%m-%d"), "open": round(r[1], 2), "high": round(r[2], 2), "low": round(r[3], 2),
+                   "close": round(r[4], 2), "volume": int(r[5]) if r[5] is not None else None} for r in candles[-CHART_RANGE_WEEKS["5y"]:]]
+        older = long_history(f"{sym}.BO" if bse_only else f"{sym}.NS", "1wk")
+        built = build_zones("w", [], weekly, [], older)
+        price = built["price"]
+        z = nearest_fresh_demand(built["zones"], price)
+        if z is None:
+            return "none", None
+        return "ok", {"symbol": symbol, "price": price, "price_week": built["as_of"], "proximal": z["proximal"], "distal": z["distal"],
+                      "dist_pct": round(max(0.0, price / z["proximal"] - 1) * 100, 1), "inside": price <= z["proximal"],
+                      "stop_pct": round((price - z["distal"]) / price * 100, 1), "score": score(z), "vol": z["vol"], "from": z["from"],
+                      "pattern": z["pattern"], "left": z["left"]}
+    except Exception:
+        return "failed", None
+
+
+def _run_zone_watch(symbols, name_map, sector_map):
+    """Buy Trigger -> Demand zones tab: every holding and watchlist stock's nearest fresh weekly demand zone. Manual only (Run now)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    conn = get_conn()
+    try:
+        holdings = (get_meta(conn, "momentum_screeners", {}).get("portfolioAllocation") or {}).get("rows") or []
+        watch = get_meta(conn, "watchlist", {"tickers": []}).get("tickers") or []
+    finally:
+        conn.close()
+    held = {r["symbol"]: r for r in holdings if not r.get("is_fund")}
+    mine = list(dict.fromkeys([*held, *watch]))
+    if not mine:
+        return None, "no holdings or watchlist stocks yet"
+    with ThreadPoolExecutor(max_workers=4) as ex:  # each stock is itself a few reads side by side
+        results = list(ex.map(_zone_watch_row, mine))
+    rows, failed = [], []
+    for symbol, (state, row) in zip(mine, results):
+        if state == "failed":
+            failed.append(symbol)
+        elif state == "ok":
+            rows.append({**row, "name": name_map.get(symbol) or (held.get(symbol) or {}).get("name") or "",
+                         "sector": sector_map.get(symbol) or (held.get(symbol) or {}).get("sector") or "",
+                         "held": symbol in held, "watch": symbol in watch})
+    if len(failed) == len(mine):
+        return None, "no price data could be read, try again"
+    rows.sort(key=lambda r: (r["dist_pct"], -r["score"]))
+    return {"label": "Fresh weekly demand zones (holdings and watchlist)", "push_rows": rows, "scanned": len(mine) - len(failed),
+            "skipped": len(failed), "extra": {"symbols": mine, "failed": failed, "ran_at": int(time.time())}}, None
+
+
 def _run_sharpe_momentum(symbols, name_map, sector_map):
     """Sharpe Momentum page: today's ranking by Momo India's public backtest #1 rules (api/_sharpe_momentum.py), from the stored NSE daily files. Manual only: no schedule, in no chain."""
     from _sharpe_momentum import build
@@ -6513,12 +6569,8 @@ def _chart_prepend_bse(rows, bse):
     return older + list(rows)
 
 
-def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
-    ind = ind or CHART_IND_DEFAULTS
-    """tf: "d" daily, "w" weekly (the account's own timeframe — all three signal
-    systems are weekly in the Pine script, so markers are weekly-only), "m"
-    monthly (aggregated from the weekly series)."""
-    base_tf = "w" if tf == "m" else tf
+def _chart_rows(symbol, base_tf, warm=None):
+    """(candles, bse_only) exactly as the chart draws them, oldest first; base_tf "d" or "w". candles is None when nothing has the symbol."""
     bse_only = False  # the prices are BSE's (the stock isn't on NSE, or NSE's series stopped): the page's TradingView button needs to know
     # the three slow reads (Yahoo, our NSE store, the index for RS) side by side instead of one after another
     from concurrent.futures import ThreadPoolExecutor
@@ -6526,7 +6578,8 @@ def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
     with ThreadPoolExecutor(max_workers=3) as ex:
         f_yahoo = ex.submit(_chart_fetch_weekly_bars, f"{symbol}.NS", "1d" if base_tf == "d" else "1wk")
         f_store = ex.submit(_chart_store_bars, symbol, base_tf)
-        ex.submit(_chart_bench_closes, tf)  # warms its cache for the RS lines below
+        if warm:
+            ex.submit(warm)
         rows, got = f_yahoo.result(), f_store.result()
     if rows is not None:
         rows = _chart_normalise_daily(rows) if base_tf == "d" else _chart_normalise_yahoo(rows)
@@ -6542,6 +6595,16 @@ def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
         bo = _chart_fetch_weekly_bars(f"{symbol}.BO", "1d" if base_tf == "d" else "1wk")
         if bo:
             rows = _chart_prepend_bse(rows, _chart_normalise_daily(bo) if base_tf == "d" else _chart_normalise_yahoo(bo))
+    return rows, bse_only
+
+
+def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
+    ind = ind or CHART_IND_DEFAULTS
+    """tf: "d" daily, "w" weekly (the account's own timeframe — all three signal
+    systems are weekly in the Pine script, so markers are weekly-only), "m"
+    monthly (aggregated from the weekly series)."""
+    base_tf = "w" if tf == "m" else tf
+    rows, bse_only = _chart_rows(symbol, base_tf, lambda: _chart_bench_closes(tf))  # the benchmark read warms its cache for the RS lines below
     if rows is not None and tf == "m":
         rows = _chart_to_monthly(rows)
     if rows is None:
@@ -7444,6 +7507,7 @@ SCREENER_RUNNERS = {
     "highYield": _run_high_yield,
     "pfFundamentals": _run_pf_fundamentals,
     "sharpeMomentum": _run_sharpe_momentum,
+    "zoneWatch": _run_zone_watch,
     "bhavTechnicals": _run_bhav_technicals,
     "weeklyPatterns": _run_weekly_patterns,
     "businessRadar": _run_business_radar,
