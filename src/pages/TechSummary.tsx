@@ -127,7 +127,7 @@ function SectorSummary() {
     <div style={{ "--head": `${headerH}px` } as React.CSSProperties}>
       <p className="text-xs text-slate-500 mb-3">
         Sectors ranked by how many of their stocks have <b>RS 3M</b> above the cut-off (Technical page) or a <b>Momentum</b> rank inside the top N (Momentum page), with the
-        best {PER_SECTOR} of each sector below: stocks in both lists first, then by RS 3M, then Momentum rank. Technical data as of {rsData?.as_of?.slice(0, 10) ?? "—"},
+        best {PER_SECTOR} of each sector below: stocks in both lists first, then by RS 3M, then Momentum rank. Technical data as of {((rsData?.rows ?? []) as any[]).reduce((d: string, r: any) => (r.as_of > d ? r.as_of : d), "") || "—"},
         Momentum as of {momData?.as_of?.slice(0, 10) ?? "—"}.
       </p>
 

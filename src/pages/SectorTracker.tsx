@@ -119,6 +119,8 @@ export default function SectorTracker() {
     localStorage.setItem("trackerRange", range);
   }, [period, tf, range]);
 
+  // the trading day of the rows; the entry's own as_of is when it was recomputed (a Sunday run would read as Sunday)
+  const session = useMemo(() => ((data?.rows ?? []) as Row[]).reduce((d, r) => (r.as_of > d ? String(r.as_of) : d), ""), [data]);
   const field = PERIODS.find((p) => p[0] === period)![2];
   const periodLabel = PERIODS.find((p) => p[0] === period)![1];
 
@@ -227,7 +229,7 @@ export default function SectorTracker() {
             </button>
           ))}
         </div>
-        <span className="ml-auto text-[11px] text-slate-400">↑↓ stock · ←→ sector · Enter open · NSE data to {data?.as_of?.slice(0, 10) ?? "—"}</span>
+        <span className="ml-auto text-[11px] text-slate-400">↑↓ stock · ←→ sector · Enter open · NSE data to {session || "—"}</span>
       </div>
 
       <div ref={listRef} className={`grid grid-cols-1 gap-2 lg:h-[calc(100vh-182px)] lg:min-h-[520px] ${focus ? "" : "lg:grid-cols-[300px_280px_minmax(0,1fr)]"}`}>
