@@ -7560,26 +7560,29 @@ class handler(BaseHTTPRequestHandler):
 
         zones_symbol = (query.get("chart_zones") or [None])[0]
         if zones_symbol:  # Charts -> Zones: demand / supply zones, only when switched on (api/_zones.py)
-            from _zones import build as build_zones, long_monthly
+            from _zones import build as build_zones, long_history
 
             sym = _chart_plain_symbol(zones_symbol.strip().upper())
             tfs = "".join(c for c in "dwmqhy" if c in (query.get("tfs") or ["wm"])[0])
             from concurrent.futures import ThreadPoolExecutor
 
             need_long = bool(set(tfs) & set("mqhy"))
-            with ThreadPoolExecutor(max_workers=3) as ex:  # the three reads side by side
+            with ThreadPoolExecutor(max_workers=4) as ex:  # the reads side by side
                 f_weekly = ex.submit(_run_chart_data, sym, "5y", "w")
                 f_daily = ex.submit(_run_chart_data, sym, "5y", "d") if "d" in tfs else None
-                f_long = ex.submit(long_monthly, f"{sym}.NS") if need_long else None
+                f_long = ex.submit(long_history, f"{sym}.NS", "1mo") if need_long else None
+                f_long_w = ex.submit(long_history, f"{sym}.NS", "1wk") if "w" in tfs else None
                 weekly = f_weekly.result()
                 daily = f_daily.result() if f_daily else None
                 long = f_long.result() if f_long else []
+                long_w = f_long_w.result() if f_long_w else []
             if weekly is None:
                 send_json(self, 404, {"error": f"No price data for {sym}"})
                 return
-            if need_long and weekly.get("bse_only"):
-                long = long_monthly(f"{sym}.BO")
-            send_json(self, 200, {"symbol": sym, **build_zones(tfs, (daily or {}).get("bars") or [], weekly["bars"], long)})
+            if weekly.get("bse_only"):
+                long = long_history(f"{sym}.BO", "1mo") if need_long else long
+                long_w = long_history(f"{sym}.BO", "1wk") if "w" in tfs else long_w
+            send_json(self, 200, {"symbol": sym, **build_zones(tfs, (daily or {}).get("bars") or [], weekly["bars"], long, long_w)})
             return
 
         chart_symbol = (query.get("chart_symbol") or [None])[0]

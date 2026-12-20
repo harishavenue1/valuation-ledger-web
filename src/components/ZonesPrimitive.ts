@@ -9,7 +9,7 @@ export const TF_NAME: Record<Zone["tf"], string> = { d: "D", w: "W", m: "M", q: 
 class Renderer implements IPrimitivePaneRenderer {
   constructor(private owner: ZonesPrimitive) {}
   draw(target: Parameters<IPrimitivePaneRenderer["draw"]>[0]): void {
-    const { chart, series, zones, bars } = this.owner;
+    const { chart, series, zones, bars, caption } = this.owner;
     if (!chart || !series) return;
     const ts = chart.timeScale();
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
@@ -18,6 +18,11 @@ class Renderer implements IPrimitivePaneRenderer {
       ctx.textBaseline = "middle";
       const tags = [series.priceToCoordinate(Math.max(...bars.map((b) => b.high))), series.priceToCoordinate(Math.min(...bars.map((b) => b.low)))];
       const labels: { x: number; y: number; w: number }[] = []; // labels already written, so stacked zones stay readable
+      if (caption) {
+        ctx.fillStyle = "#d9b44a";
+        ctx.fillText(caption, mediaSize.width - 4, 10);
+        labels.push({ x: mediaSize.width - 4, y: 10, w: ctx.measureText(caption).width + 12 });
+      }
       for (const z of zones) {
         const y1 = series.priceToCoordinate(z.proximal);
         const y2 = series.priceToCoordinate(z.distal);
@@ -42,7 +47,7 @@ class Renderer implements IPrimitivePaneRenderer {
         let ly = top + height / 2;
         if (ly < 0 || ly > mediaSize.height) continue;
         let lx = mediaSize.width - 4;
-        const text = `${TF_NAME[z.tf]} ${z.tests ? `tested ${z.tests}×` : "fresh"}${z.vol == null ? "" : ` · vol ${z.vol}×`}`; // green / red already says demand / supply
+        const text = `${TF_NAME[z.tf]} ${z.score}/7${z.tests ? " tested" : ""}${z.vol == null ? "" : ` · vol ${z.vol}×`}`; // green / red already says demand / supply
         const w = ctx.measureText(text).width + 12;
         // the chart's own "High" / "Low" tags sit at the right edge: step left of them
         if (tags.some((t) => t != null && Math.abs(t - ly) < 11)) lx -= 44;
@@ -64,7 +69,7 @@ export class ZonesPrimitive implements ISeriesPrimitive<Time> {
   chart: IChartApi | null = null;
   series: ISeriesApi<SeriesType> | null = null;
   private view: IPrimitivePaneView;
-  constructor(public zones: Zone[], public bars: { date: string; time: Time; high: number; low: number }[]) {
+  constructor(public zones: Zone[], public bars: { date: string; time: Time; high: number; low: number }[], public caption = "") {
     const renderer = new Renderer(this);
     this.view = { zOrder: () => "bottom", renderer: () => renderer };
   }

@@ -6,6 +6,7 @@ import { MarkerEvent, MarkersPrimitive } from "./ChartMarkers";
 import { TradeMark, TradeMarksPrimitive } from "./TradeMarks";
 import { ZonesPrimitive } from "./ZonesPrimitive";
 import { Zone } from "../lib/api";
+import { zoneDay, ZoneView } from "./ZonesMenu";
 import { AnchorSpec, computeAvwap } from "../lib/avwap";
 import ChartDrawings, { ChartHandle, TOOLBAR_W } from "./ChartDrawings";
 import { DEFAULT_IND, IndSettings, hexA } from "../lib/indicator";
@@ -252,6 +253,8 @@ export default function CandlestickChart({
   avgPrice = null,
   trades,
   zones,
+  zonesAsOf,
+  onView,
 }: {
   bars: ChartBar[];
   lines?: LineVisibility;
@@ -265,6 +268,8 @@ export default function CandlestickChart({
   avgPrice?: number | null; // your average buy price when you hold the stock
   trades?: { date: string; side: "B" | "S" | "AVG"; qty?: number; price?: number }[]; // your ledger trades for this stock (AVG = average buy date of what you hold)
   zones?: Zone[]; // demand / supply zones to shade behind the candles
+  zonesAsOf?: string | null; // set when those zones are a past date's, to say so on the chart
+  onView?: (v: ZoneView | null) => void; // where the right edge of the view is; null while the latest candle shows
   drawKey?: string; // stock symbol: switches the drawing tools on and keys the saved drawings
 }) {
   const [handle, setHandle] = useState<ChartHandle | null>(null);
@@ -620,16 +625,49 @@ export default function CandlestickChart({
     };
   }, [bars, lines, levels, anchorsKey, indKey, avgPrice, tradesKey]);
 
+  // report the right edge of the view as the chart is scrolled or zoomed (settled, not on every frame)
+  const viewRef = useRef(onView);
+  viewRef.current = onView;
+  const watchView = !!onView;
+  useEffect(() => {
+    if (!handle || !watchView || !bars.length) return;
+    const ts = handle.chart.timeScale();
+    let timer = 0;
+    let last = "?";
+    const report = () => {
+      const r = ts.getVisibleLogicalRange();
+      if (!r) return;
+      const i = Math.max(0, Math.floor(r.to));
+      const past = i < bars.length - 1;
+      const key = past ? bars[i].date : "";
+      if (key === last) return;
+      last = key;
+      const before = past ? new Date(Date.parse(bars[i + 1].date) - 86400000).toISOString().slice(0, 10) : "";
+      viewRef.current?.(past ? { date: bars[i].date, end: before, price: bars[i].close } : null);
+    };
+    const later = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(report, 150);
+    };
+    report();
+    ts.subscribeVisibleLogicalRangeChange(later);
+    return () => {
+      window.clearTimeout(timer);
+      if (liveChart.current === handle.chart) ts.unsubscribeVisibleLogicalRangeChange(later);
+    };
+  }, [handle, watchView, bars]);
+
   // the zones are a layer of their own, so switching them never rebuilds the chart
   useEffect(() => {
-    if (!handle || !zones?.length || !bars.length) return;
-    const layer = new ZonesPrimitive(zones, bars.map((b) => ({ date: b.date, time: toUnixSeconds(b.date), high: b.high, low: b.low })));
+    if (!handle || !bars.length || (!zones?.length && !zonesAsOf)) return;
+    const caption = zonesAsOf ? `${zones?.length ? "Zones" : "No zones"} as on ${zoneDay(zonesAsOf)}` : "";
+    const layer = new ZonesPrimitive(zones ?? [], bars.map((b) => ({ date: b.date, time: toUnixSeconds(b.date), high: b.high, low: b.low })), caption);
     handle.series.attachPrimitive(layer);
     return () => {
       // a removed chart takes its layers with it; touching it again throws "Object is disposed"
       if (liveChart.current === handle.chart) handle.series.detachPrimitive(layer);
     };
-  }, [handle, zones, bars]);
+  }, [handle, zones, zonesAsOf, bars]);
 
   const idx = hoverDate != null && byDate.has(hoverDate) ? (byDate.get(hoverDate) as number) : bars.length - 1;
   const cur = bars[idx];

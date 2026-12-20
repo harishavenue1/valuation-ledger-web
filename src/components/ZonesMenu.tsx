@@ -8,13 +8,53 @@ export interface ZoneCfg {
   tfs: Zone["tf"][];
   freshOnly: boolean;
   volOnly: boolean;
+  minScore: number;
   perSide: number;
 }
 const KEY = "chartZones";
 const ORDER: Zone["tf"][] = ["d", "w", "m", "q", "h", "y"];
 const LONG: Record<Zone["tf"], string> = { d: "Daily", w: "Weekly", m: "Monthly", q: "Quarterly", h: "Half-yearly", y: "Yearly" };
-const DEFAULT: ZoneCfg = { on: false, tfs: ["w", "m"], freshOnly: false, volOnly: false, perSide: 2 };
+const DEFAULT: ZoneCfg = { on: false, tfs: ["w", "m"], freshOnly: false, volOnly: false, minScore: 0, perSide: 2 };
 export const VOL_BACKED = 1.5; // × normal volume on the move away
+const KEEP = 8; // nearest zones per side and timeframe, before the menu's own filters
+
+// The past date the chart's right edge is on; null while the latest candle is in view.
+export interface ZoneView {
+  date: string; // that candle's date
+  end: string; // the last day it covers
+  price: number; // its close
+}
+export const zoneDay = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+// GTF's trade score: freshness 3 / 1.5, strength of the move away 2 / 1, base candles 2 (up to 3) / 1
+function score(z: Zone, end: string | null) {
+  const strong = z.gap || (z.strong_at != null && (!end || z.strong_at <= end));
+  return (z.tests === 0 ? 3 : 1.5) + (strong ? 2 : 1) + (z.bases <= 3 ? 2 : 1);
+}
+
+// the zones standing at that date (today when view is null), with their test count and score as they were then
+function standing(zones: Zone[], view: ZoneView | null): Zone[] {
+  const then = view
+    ? zones.filter((z) => z.known <= view.end && (!z.until || z.until > view.end)).map((z) => ({ ...z, tests: z.touched.filter((d) => d <= view.end).length }))
+    : zones.filter((z) => !z.until);
+  return then.map((z) => ({ ...z, score: score(z, view?.end ?? null) }));
+}
+
+// drop a zone lying mostly inside a higher-scoring / newer one of the same side
+function distinct(zones: Zone[]): Zone[] {
+  const kept: Zone[] = [];
+  for (const z of [...zones].sort((a, b) => (b.score ?? 0) - (a.score ?? 0) || b.from.localeCompare(a.from))) {
+    const lo = Math.min(z.proximal, z.distal);
+    const hi = Math.max(z.proximal, z.distal);
+    const covered = kept.some((k) => {
+      const klo = Math.min(k.proximal, k.distal);
+      const khi = Math.max(k.proximal, k.distal);
+      return Math.min(hi, khi) - Math.max(lo, klo) > 0.5 * Math.min(hi - lo, khi - klo);
+    });
+    if (!covered) kept.push(z);
+  }
+  return kept;
+}
 
 function load(): ZoneCfg {
   try {
@@ -25,7 +65,7 @@ function load(): ZoneCfg {
 }
 
 // the zones to draw for this symbol on this chart timeframe, plus everything the menu needs
-export function useZones(symbol: string, chartTf: "d" | "w" | "m") {
+export function useZones(symbol: string, chartTf: "d" | "w" | "m", view: ZoneView | null) {
   const [cfg, setCfg] = useState<ZoneCfg>(load);
   const [got, setGot] = useState<{ key: string; zones: Zone[]; price: number | null; error?: string }>({ key: "", zones: [], price: null });
   const allowed = ORDER.slice(ORDER.indexOf(chartTf)); // a chart shows its own timeframe and higher
@@ -44,16 +84,19 @@ export function useZones(symbol: string, chartTf: "d" | "w" | "m") {
     };
   }, [key]);
   const ready = key !== "" && got.key === key;
+  const price = view ? view.price : got.price;
   const zones = useMemo(() => {
     if (!ready) return [];
-    const price = got.price ?? 0;
-    const pool = got.zones.filter((z) => (!cfg.freshOnly || z.tests === 0) && (!cfg.volOnly || (z.vol ?? 0) >= VOL_BACKED));
+    const now = price ?? 0;
+    const near = (a: Zone, b: Zone) => Math.abs(now - a.proximal) - Math.abs(now - b.proximal);
     const out: Zone[] = [];
     for (const tf of ORDER)
-      for (const type of ["demand", "supply"] as const)
-        out.push(...pool.filter((z) => z.tf === tf && z.type === type).sort((a, b) => Math.abs(price - a.proximal) - Math.abs(price - b.proximal)).slice(0, cfg.perSide));
+      for (const type of ["demand", "supply"] as const) {
+        const side = distinct(standing(got.zones.filter((z) => z.tf === tf && z.type === type), view)).sort(near).slice(0, KEEP);
+        out.push(...side.filter((z) => (!cfg.freshOnly || z.tests === 0) && (!cfg.volOnly || (z.vol ?? 0) >= VOL_BACKED) && (z.score ?? 0) >= cfg.minScore).slice(0, cfg.perSide));
+      }
     return out;
-  }, [ready, got, cfg.freshOnly, cfg.volOnly, cfg.perSide]);
+  }, [ready, got, price, view?.end, cfg.freshOnly, cfg.volOnly, cfg.minScore, cfg.perSide]); // eslint-disable-line react-hooks/exhaustive-deps
   function update(patch: Partial<ZoneCfg>) {
     const next = { ...cfg, ...patch };
     setCfg(next);
@@ -63,7 +106,7 @@ export function useZones(symbol: string, chartTf: "d" | "w" | "m") {
       // best-effort
     }
   }
-  return { cfg, update, zones, allowed, price: got.price, loading: key !== "" && !ready, error: ready ? got.error : undefined };
+  return { cfg, update, zones, allowed, price, asOf: cfg.on && view ? view.date : null, loading: key !== "" && !ready, error: ready ? got.error : undefined };
 }
 
 export default function ZonesMenu({ z }: { z: ReturnType<typeof useZones> }) {
@@ -122,6 +165,16 @@ export default function ZonesMenu({ z }: { z: ReturnType<typeof useZones> }) {
                 <input type="checkbox" checked={cfg.volOnly} onChange={(e) => update({ volOnly: e.target.checked })} />
                 High volume only
               </label>
+              <label className="flex items-center gap-1" title="GTF trade score: freshness, strength of the move away, number of base candles">
+                Score
+                <select value={cfg.minScore} onChange={(e) => update({ minScore: Number(e.target.value) })} className="border border-[#363a45] bg-[#131722] rounded px-1 py-0.5">
+                  {[[0, "any"], [5, "5+"], [6, "6+"], [7, "7 only"]].map(([v, l]) => (
+                    <option key={v} value={v}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="flex items-center gap-1">
                 Nearest
                 <select value={cfg.perSide} onChange={(e) => update({ perSide: Number(e.target.value) })} className="border border-[#363a45] bg-[#131722] rounded px-1 py-0.5">
@@ -137,14 +190,16 @@ export default function ZonesMenu({ z }: { z: ReturnType<typeof useZones> }) {
             <div className="mt-2 pt-2 border-t border-[#2a2e39] tabular-nums">
               {z.loading && <div className="text-[#787b86]">Finding zones…</div>}
               {z.error && <div className="text-[#d9894a]">{z.error}</div>}
+              {z.asOf && <div className="mb-1 text-[#d9b44a]">As they stood on {zoneDay(z.asOf)}, the right edge of your view. Scroll to the latest candle for today's.</div>}
               {cfg.on && !z.loading && !z.error && listed.length === 0 && <div className="text-[#787b86]">No zone found for these timeframes.</div>}
               {listed.map((x) => (
-                <div key={`${x.tf}${x.type}${x.from}${x.proximal}`} className="flex items-center gap-2 py-0.5" title={`${x.pattern}, base from ${x.from}. ${x.tests ? `Tested ${x.tests} time(s)` : "Fresh"}. Volume: ${x.vol == null ? "not enough history" : `${x.vol}× normal on the move away`}${x.base_vol == null ? "" : `, ${x.base_vol}× in the base`}`}>
+                <div key={`${x.tf}${x.type}${x.from}${x.proximal}`} className="flex items-center gap-2 py-0.5" title={`${x.pattern}, ${x.bases ? `${x.bases} base candle(s) from ${x.from}` : `no base candle, from ${x.from}`}. ${x.tests ? "Tested once" : "Fresh"}. ${x.gap ? "Left with a gap. " : ""}${x.closing ? "Closed beyond the leg-in" : "Did not close beyond the leg-in"}. Volume: ${x.vol == null ? "not enough history" : `${x.vol}× normal on the move away`}${x.base_vol == null ? "" : `, ${x.base_vol}× in the base`}`}>
                   <span className="w-6 font-semibold" style={{ color: x.type === "demand" ? "#389d8b" : "#d15460" }}>{TF_NAME[x.tf]}</span>
                   <span className="w-28">
                     {num(Math.min(x.proximal, x.distal))} – {num(Math.max(x.proximal, x.distal))}
                   </span>
-                  <span className="w-12 text-[#787b86]">{x.tests ? `×${x.tests}` : "fresh"}</span>
+                  <span className={`w-9 ${(x.score ?? 0) >= 6 ? "text-[#d1d4dc] font-semibold" : "text-[#787b86]"}`}>{x.score}/7</span>
+                  <span className="w-11 text-[#787b86]">{x.tests ? "tested" : "fresh"}</span>
                   <span className={`w-14 ${(x.vol ?? 0) >= VOL_BACKED ? "text-[#d1d4dc] font-semibold" : "text-[#787b86]"}`}>{x.vol == null ? "—" : `vol ${x.vol}×`}</span>
                   <span className="ml-auto text-[#b2b5be]">{away(x)}</span>
                 </div>
@@ -152,7 +207,7 @@ export default function ZonesMenu({ z }: { z: ReturnType<typeof useZones> }) {
             </div>
           </div>
           <p className="mt-2 pt-2 border-t border-[#2a2e39] text-[11px] text-[#787b86] leading-snug">
-            A zone is a strong candle, 1 to 6 small ones, then a strong candle away that travels at least twice the zone's height. Green = demand, red = supply. Solid line: price meets it first; dashed: a close beyond it removes the zone. Vol = the biggest volume on the move away against the 20 candles before it; {VOL_BACKED}× or more is bold. Not a buy or sell signal.
+            GTF's rules: a strong candle, up to 5 small ones (or none, on a sharp turn), then a strong candle away. Green = demand, red = supply. Solid line: price meets it first; dashed: any move past it removes the zone, as does a second test. Score is GTF's out of 7: freshness, move away, base count. Vol (not part of their score) = biggest volume on the move away against the 20 candles before; {VOL_BACKED}× or more is bold. Scroll back and the zones change to what stood then. Not a buy or sell signal.
           </p>
         </div>
       )}

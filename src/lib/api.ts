@@ -106,10 +106,18 @@ export interface ChartLevel {
 export interface Zone {
   tf: "d" | "w" | "m" | "q" | "h" | "y";
   type: "demand" | "supply";
-  pattern: "DBR" | "RBR" | "RBD" | "DBD";
+  pattern: "DBR" | "RBR" | "RBD" | "DBD" | "DR" | "RD"; // DR / RD: no base candle
   proximal: number; // the edge price meets first
-  distal: number; // a close beyond this removes the zone
+  distal: number; // any move past this ends the zone
   tests: number; // times price has come back
+  known: string; // date the leg-out completed: the zone exists from here
+  touched: string[]; // dates price came back
+  until: string | null; // date it was broken or tested a second time; null = still standing
+  bases: number; // base candles (0-5)
+  gap: boolean; // the leg-out gapped away
+  strong_at: string | null; // date a second exciting candle completed the move
+  closing: boolean; // the move closed beyond the leg-in
+  score?: number; // GTF trade score out of 7, worked out in the chart for the date on view
   vol: number | null; // biggest volume on the move away, × normal
   base_vol: number | null; // the base candles' average volume, × normal
   from: string;

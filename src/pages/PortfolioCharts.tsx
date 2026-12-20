@@ -9,7 +9,7 @@ import { ChartHandle, prefetchDrawings } from "../components/ChartDrawings";
 import { EyeIcon } from "../components/icons";
 import IndicatorSettings from "../components/IndicatorSettings";
 import { IndSettings, loadInd, ribbonLens, saveInd, serverInputs } from "../lib/indicator";
-import ZonesMenu, { useZones } from "../components/ZonesMenu";
+import ZonesMenu, { useZones, ZoneView } from "../components/ZonesMenu";
 import CandlestickChart, { DEFAULT_LINE_VISIBILITY, LEVEL_COLORS, LineVisibility, visibleLevels } from "../components/CandlestickChart";
 import { MethodologyNote, Signed, fmtNum } from "../components/ScreenerTable";
 import { buildTechMom } from "../lib/techMom";
@@ -304,7 +304,8 @@ export default function PortfolioCharts() {
     setTf(next);
     setRange(next === "d" ? "1y" : next === "w" ? "5y" : "5y");
   }
-  const zoneTool = useZones(symbol, tf);
+  const [view, setView] = useState<ZoneView | null>(null); // set while the chart is scrolled back from the latest candle
+  const zoneTool = useZones(symbol, tf, view);
   const [data, setData] = useState<ChartResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -622,6 +623,14 @@ export default function PortfolioCharts() {
               </button>
             </div>
             <ZonesMenu z={zoneTool} />
+            <button
+              onClick={() => toggleLine("rs")}
+              aria-pressed={lineVisibility.rs !== false}
+              className={`h-8 px-2.5 rounded hover:bg-[#2a2e39] text-[13px] shrink-0 ${lineVisibility.rs !== false ? "text-[#5b8def]" : "text-[#787b86]"}`}
+              title={lineVisibility.rs !== false ? "Hide the relative strength lines (vs Nifty 500)" : "Show the relative strength lines (vs Nifty 500)"}
+            >
+              RS
+            </button>
             <div className="w-px h-5 bg-[#2a2e39] mx-1.5" />
             <div id="chart-draw-slot" className="flex items-center gap-0.5 min-w-0 overflow-x-auto" style={{ scrollbarWidth: "none" }} />
             {symbol && (
@@ -792,6 +801,8 @@ export default function PortfolioCharts() {
                 avgPrice={avgPrice}
                 trades={trades}
                 zones={zoneTool.zones}
+                zonesAsOf={zoneTool.asOf}
+                onView={zoneTool.cfg.on ? setView : undefined}
                 pickMode={pickIdx != null}
                 onPick={(d) => {
                   if (pickIdx == null) return;
