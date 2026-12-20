@@ -302,7 +302,7 @@ export default function PortfolioCharts() {
   const sfx = tf === "d" ? "D" : tf === "m" ? "M" : "W";
   function pickTf(next: "d" | "w" | "m") {
     setTf(next);
-    setRange(next === "d" ? "1y" : next === "w" ? "5y" : "5y");
+    setRange("5y");
   }
   const [view, setView] = useState<ZoneView | null>(null); // set while the chart is scrolled back from the latest candle
   const zoneTool = useZones(symbol, tf, view);

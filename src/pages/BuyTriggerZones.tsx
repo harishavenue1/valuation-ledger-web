@@ -64,7 +64,7 @@ export default function BuyTriggerZones() {
         </span>
       </div>
       <p className="text-xs text-slate-500 mb-3">
-        {up ? "Supply zone: a price area above, where the stock earlier fell away sharply, so sellers may be waiting." : "Demand zone: a price area below, where the stock earlier rose sharply, so buyers may be waiting."} Fresh = price has not come back to the zone and left again. Zones follow GTF's rules, the same as the Zones button on Charts (tick only Weekly there to see these). * = price has not yet moved clear of the zone since it formed.
+        {up ? "Supply zone: a price area above, where the stock earlier fell away sharply, so sellers may be waiting." : "Demand zone: a price area below, where the stock earlier rose sharply, so buyers may be waiting."} Fresh = price has not come back to the zone and left again. Zones follow GTF's rules, the same as the zones on the weekly chart under Charts. * = price has not yet moved clear of the zone since it formed.
         Run it again for newer prices; it does not run by itself. Not a buy or sell signal. Educational — not advice.
       </p>
       {added.length > 0 && <p className="text-xs text-amber-700 mb-2">Added since this scan, so not checked yet: {added.join(", ")}.</p>}

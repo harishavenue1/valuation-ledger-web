@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, Zone } from "../lib/api";
 import { TF_NAME } from "./ZonesPrimitive";
 
-// The chart's "Zones" button: automatic demand / supply zones for the chart's timeframe and the higher ones. Off until switched on; settings kept in the browser.
+// The chart's "Zones" button: automatic demand / supply zones. On by default, showing the chart's own timeframe (daily chart: daily zones, and so
+// on); higher ones can be ticked, separately for each chart timeframe. Settings kept in the browser.
 export interface ZoneCfg {
   on: boolean;
-  tfs: Zone["tf"][];
+  tfsBy: Record<"d" | "w" | "m", Zone["tf"][]>; // the zone timeframes ticked on the daily / weekly / monthly chart
   freshOnly: boolean;
   volOnly: boolean;
   broken: boolean; // also draw, faintly, the zones price has since gone through
@@ -15,7 +16,7 @@ export interface ZoneCfg {
 const KEY = "chartZones";
 const ORDER: Zone["tf"][] = ["d", "w", "m", "q", "h", "y"];
 const LONG: Record<Zone["tf"], string> = { d: "Daily", w: "Weekly", m: "Monthly", q: "Quarterly", h: "Half-yearly", y: "Yearly" };
-const DEFAULT: ZoneCfg = { on: false, tfs: ["w", "m"], freshOnly: false, volOnly: false, broken: false, minScore: 0, perSide: 2 };
+const DEFAULT: ZoneCfg = { on: true, tfsBy: { d: ["d"], w: ["w"], m: ["m"] }, freshOnly: false, volOnly: false, broken: false, minScore: 0, perSide: 3 };
 export const VOL_BACKED = 1.5; // × normal volume on the move away
 const KEEP = 8; // nearest zones per side and timeframe, before the menu's own filters
 
@@ -74,7 +75,11 @@ function removed(zones: Zone[], view: ZoneView | null): Zone[] {
 
 function load(): ZoneCfg {
   try {
-    return { ...DEFAULT, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+    const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
+    if (saved.tfsBy) return { ...DEFAULT, ...saved, tfsBy: { ...DEFAULT.tfsBy, ...saved.tfsBy } };
+    // saved before these defaults: take the new ones for on / timeframes / nearest, keep the filters
+    const { on: _on, tfs: _tfs, perSide: _perSide, ...filters } = saved;
+    return { ...DEFAULT, ...filters };
   } catch {
     return DEFAULT;
   }
@@ -85,7 +90,8 @@ export function useZones(symbol: string, chartTf: "d" | "w" | "m", view: ZoneVie
   const [cfg, setCfg] = useState<ZoneCfg>(load);
   const [got, setGot] = useState<{ key: string; zones: Zone[]; price: number | null; error?: string }>({ key: "", zones: [], price: null });
   const allowed = ORDER.slice(ORDER.indexOf(chartTf)); // a chart shows its own timeframe and higher
-  const tfs = allowed.filter((t) => cfg.tfs.includes(t));
+  const tfs = allowed.filter((t) => cfg.tfsBy[chartTf].includes(t));
+  const toggleTf = (t: Zone["tf"]) => update({ tfsBy: { ...cfg.tfsBy, [chartTf]: tfs.includes(t) ? tfs.filter((x) => x !== t) : [...tfs, t] } });
   const key = cfg.on && symbol && tfs.length ? `${symbol}|${tfs.join("")}` : "";
   useEffect(() => {
     if (!key) return;
@@ -128,7 +134,7 @@ export function useZones(symbol: string, chartTf: "d" | "w" | "m", view: ZoneVie
       // best-effort
     }
   }
-  return { cfg, update, zones, broken, allowed, price, asOf: cfg.on && view ? view.date : null, loading: key !== "" && !ready, error: ready ? got.error : undefined };
+  return { cfg, update, tfs, toggleTf, zones, broken, allowed, price, asOf: cfg.on && view ? view.date : null, loading: key !== "" && !ready, error: ready ? got.error : undefined };
 }
 
 export default function ZonesMenu({ z }: { z: ReturnType<typeof useZones> }) {
@@ -173,11 +179,12 @@ export default function ZonesMenu({ z }: { z: ReturnType<typeof useZones> }) {
           <div className={cfg.on ? "" : "opacity-40 pointer-events-none"}>
             <div className="mt-2 flex flex-wrap gap-1">
               {allowed.map((t) => (
-                <button key={t} aria-pressed={cfg.tfs.includes(t)} onClick={() => update({ tfs: cfg.tfs.includes(t) ? cfg.tfs.filter((x) => x !== t) : [...cfg.tfs, t] })} className={`px-2 py-0.5 rounded-full border ${cfg.tfs.includes(t) ? "bg-[#2962ff] border-[#2962ff] text-white" : "border-[#363a45] text-[#b2b5be]"}`}>
+                <button key={t} aria-pressed={z.tfs.includes(t)} onClick={() => z.toggleTf(t)} className={`px-2 py-0.5 rounded-full border ${z.tfs.includes(t) ? "bg-[#2962ff] border-[#2962ff] text-white" : "border-[#363a45] text-[#b2b5be]"}`}>
                   {LONG[t]}
                 </button>
               ))}
             </div>
+            <div className="mt-1 text-[11px] text-[#787b86]">The daily, weekly and monthly charts each keep their own ticks.</div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-y-1.5">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input type="checkbox" checked={cfg.freshOnly} onChange={(e) => update({ freshOnly: e.target.checked })} />
