@@ -11,7 +11,7 @@ import IndicatorSettings from "../components/IndicatorSettings";
 import { IndSettings, loadInd, ribbonLens, saveInd, serverInputs } from "../lib/indicator";
 import ZonesMenu, { useZones, ZoneView } from "../components/ZonesMenu";
 import CandlestickChart, { DEFAULT_LINE_VISIBILITY, LEVEL_COLORS, LineVisibility, visibleLevels } from "../components/CandlestickChart";
-import { MethodologyNote, Signed, fmtNum } from "../components/ScreenerTable";
+import { Signed, fmtNum } from "../components/ScreenerTable";
 import { buildTechMom } from "../lib/techMom";
 import { AnchorSpec, DEFAULT_ANCHORS, computeAvwap } from "../lib/avwap";
 
@@ -314,6 +314,7 @@ export default function PortfolioCharts() {
   const [error, setError] = useState("");
   const [lineVisibility, setLineVisibility] = useState<LineVisibility>(() => loadLineVisibility());
   const [linesOpen, setLinesOpen] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
   const [ind, setInd] = useState<IndSettings>(() => loadInd());
   const [indOpen, setIndOpen] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -438,8 +439,9 @@ export default function PortfolioCharts() {
   // a stock in the address opens without waiting for the lists; only the bare /portfolio-charts page needs them to pick one
   if (!holdingsReady && !symbol) return <div className="text-sm text-slate-400 text-center py-16">Loading the lists…</div>;
 
+  // fills the window under the header: the shell's 24px bottom padding is pulled back (-mb-5) so nothing is left empty below the chart
   return (
-    <div className="flex gap-4" style={{ height: "calc(100vh - 130px)" }}>
+    <div className="flex gap-4 -mb-5" style={{ height: "calc(100vh - 84px)" }}>
       {indOpen && <IndicatorSettings ind={ind} lines={lineVisibility} onApply={applyInd} onClose={() => setIndOpen(false)} />}
       <div className={`w-80 shrink-0 overflow-y-auto border border-slate-200 rounded-lg ${listHidden ? "hidden" : ""}`}>
         <div className="sticky top-0 bg-slate-50 text-[10px] text-slate-400 border-b border-slate-200">
@@ -853,27 +855,27 @@ export default function PortfolioCharts() {
                 {r.label}
               </button>
             ))}
+            <div className="relative ml-3">
+              <button onClick={() => setNoteOpen((v) => !v)} aria-expanded={noteOpen} className={"px-2 h-7 rounded " + (noteOpen ? "text-[#5b8def] bg-[#2a2e39]" : "text-[#787b86] hover:bg-[#2a2e39]")} title="How the indicators on this chart are calculated">
+                ⓘ How is this calculated?
+              </button>
+              {noteOpen && (
+                <div className="absolute bottom-full left-0 mb-2 w-[min(900px,calc(100vw-120px))] max-h-[60vh] overflow-y-auto rounded-lg border border-[#2a2e39] bg-[#1e222d] p-3 text-[12px] leading-relaxed text-[#b2b5be] shadow-xl z-40">
+                  Weekly bars, ported line-for-line from this account's own "EMAs+Buy+Sell+SmartMoney" Pine Script — 3 systems, not generic
+                  indicators. <b>EMA1/EMA2/Slow EMA</b> (12W/21W/33W on OHLC4) are myLongTermInvestingStrategy's own ribbon — 🔽 aqua "RSI&gt;66"
+                  marker when close is above all three AND weekly RSI &gt; 66 (fresh cross only), ✕ orange when close crosses below the slow EMA.
+                  {" "}
+                  <b>QB Upper/QB Trail</b> are quantBollinger's 55W-SMA+3.7σ band and 34W EMA trail — 🔼 lime "QB" marker on a weekly close breaking
+                  above the band, 🔽 red "QB" on a weekly close breaking below the trail. <b>SM Entry/SM Sell/SM Close</b> are SmartMoney (Vivek
+                  Equity Tool) — an EMA(10)/EMA(20) vs SMA(40) trend inside a Wilder-ATR(40)×0.618 neutral channel, driving a state machine carried
+                  bar-to-bar. The <b>RSI pane</b> under the price is RSI({ind.inputs.rsiLen}) on the chart's own timeframe with {ind.inputs.rsiUp} / {ind.inputs.rsiMid} / {ind.inputs.rsiLo} guides, green at or above {ind.inputs.rsiThr} (the strategy's RSI&gt;{ind.inputs.rsiThr} threshold) and red at {ind.inputs.rsiLo} or below (length, threshold and guides: Indicators → Inputs); the RSI button hides it. Fetched fresh from Yahoo Finance on each visit — not cached.
+                </div>
+              )}
+            </div>
             <span className="ml-auto text-[#5d606b]">
               {tf === "w" ? "week of" : tf === "m" ? "month of" : "bar"} {last?.date}
             </span>
           </div>
-        </div>
-
-        {/* 2026-09-27 ("expand the chart to full screen to utilize free
-            space") — collapsed into the same MethodologyNote pattern
-            every other screener page uses, instead of an always-visible
-            paragraph competing with the chart for vertical space. */}
-        <div className="shrink-0 mt-2">
-          <MethodologyNote>
-            Weekly bars, ported line-for-line from this account's own "EMAs+Buy+Sell+SmartMoney" Pine Script — 3 systems, not generic
-            indicators. <b>EMA1/EMA2/Slow EMA</b> (12W/21W/33W on OHLC4) are myLongTermInvestingStrategy's own ribbon — 🔽 aqua "RSI&gt;66"
-            marker when close is above all three AND weekly RSI &gt; 66 (fresh cross only), ✕ orange when close crosses below the slow EMA.
-            {" "}
-            <b>QB Upper/QB Trail</b> are quantBollinger's 55W-SMA+3.7σ band and 34W EMA trail — 🔼 lime "QB" marker on a weekly close breaking
-            above the band, 🔽 red "QB" on a weekly close breaking below the trail. <b>SM Entry/SM Sell/SM Close</b> are SmartMoney (Vivek
-            Equity Tool) — an EMA(10)/EMA(20) vs SMA(40) trend inside a Wilder-ATR(40)×0.618 neutral channel, driving a state machine carried
-            bar-to-bar. The <b>RSI pane</b> under the price is RSI({ind.inputs.rsiLen}) on the chart's own timeframe with {ind.inputs.rsiUp} / {ind.inputs.rsiMid} / {ind.inputs.rsiLo} guides, green at or above {ind.inputs.rsiThr} (the strategy's RSI&gt;{ind.inputs.rsiThr} threshold) and red at {ind.inputs.rsiLo} or below (length, threshold and guides: Indicators → Inputs); the RSI button hides it. Fetched fresh from Yahoo Finance on each visit — not cached.
-          </MethodologyNote>
         </div>
       </div>
     </div>
