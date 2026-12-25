@@ -36,6 +36,7 @@ const LINE_TOGGLES: { key: keyof LineVisibility; label: string }[] = [
   { key: "volume", label: "Volume" },
   { key: "rsi", label: "RSI pane" },
   { key: "rsiDiv", label: "RSI divergence markers" },
+  { key: "liq", label: "Liquidity hunts" },
   { key: "rs", label: "Relative Strength panes (vs Nifty 500)" },
   { key: "avgBuy", label: "My average buy price" },
   { key: "tradeMarks", label: "My buys & sells (ledger)" },
@@ -640,6 +641,14 @@ export default function PortfolioCharts() {
               title={lineVisibility.rsiDiv !== false ? "Hide the RSI divergence markers" : "Show RSI divergences (price makes a new swing high/low, RSI does not)"}
             >
               Div
+            </button>
+            <button
+              onClick={() => toggleLine("liq")}
+              aria-pressed={lineVisibility.liq !== false}
+              className={`h-8 px-2.5 rounded hover:bg-[#2a2e39] text-[13px] shrink-0 ${lineVisibility.liq !== false ? "text-[#5b8def]" : "text-[#787b86]"}`}
+              title={lineVisibility.liq !== false ? "Hide the liquidity hunts" : "Show liquidity hunts (a wick through a prior swing high/low that closes back inside)"}
+            >
+              Liq
             </button>
             <button
               onClick={() => toggleLine("rs")}

@@ -11,6 +11,7 @@ import { AnchorSpec, computeAvwap } from "../lib/avwap";
 import ChartDrawings, { ChartHandle, TOOLBAR_W } from "./ChartDrawings";
 import { DEFAULT_IND, IndSettings, hexA } from "../lib/indicator";
 import { findDivergences } from "../lib/rsiDivergence";
+import { findHunts } from "../lib/liquidityHunt";
 
 // 2026-09-27 ("start with the chart") — the app's other charts
 // (StrategicAlpha's TimeSeriesChart, PortfolioAllocation's SectorDonut)
@@ -92,6 +93,7 @@ export interface LineVisibility {
   rs: boolean; // the two Relative Strength (vs Nifty 500) panes
   rsi: boolean; // the RSI pane (the first pane under the price)
   rsiDiv: boolean; // RSI divergence: a marker and a joining line on the price and in the RSI pane
+  liq: boolean; // liquidity hunts: a wick through a prior swing high/low that closes back inside
   avgBuy: boolean; // a price-axis tag at your average buy price (held stocks)
   tradeMarks: boolean; // your buys and sells from the ledger, pinned to their bar
   logScale: boolean;
@@ -114,6 +116,7 @@ export const DEFAULT_LINE_VISIBILITY: LineVisibility = {
   rs: true,
   rsi: true,
   rsiDiv: true,
+  liq: true,
   avgBuy: true,
   tradeMarks: true,
   logScale: true,
@@ -436,15 +439,36 @@ export default function CandlestickChart({
         }, 0);
         priceLine.setData([{ time: toUnixSeconds(d.from.date), value: d.from.price }, { time: toUnixSeconds(d.to.date), value: d.to.price }]);
       }
-      createSeriesMarkers(candleSeries, divs.map((d) => ({
+    }
+    // Liquidity hunts (liquidityHunt.ts): a dotted amber line at the swept swing high/low from its bar to the sweep bar, and a "Liq hunt" circle on the
+    // sweep bar (above it for a high that was swept, below for a low). Markers of both studies share one markers layer.
+    const hunts = lines.liq !== false ? findHunts(bars, tf) : [];
+    for (const h of hunts) {
+      const hl = chart.addSeries(LineSeries, {
+        color: "#f2a33a", lineWidth: 1, lineStyle: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+        autoscaleInfoProvider: () => null,
+      }, 0);
+      hl.setData([{ time: toUnixSeconds(h.swingDate), value: h.level }, { time: toUnixSeconds(h.date), value: h.level }]);
+    }
+    const studyMarks = [
+      ...divs.map((d) => ({
         time: toUnixSeconds(d.to.date),
         position: d.type === "bull" ? ("belowBar" as const) : ("aboveBar" as const),
         shape: d.type === "bull" ? ("arrowUp" as const) : ("arrowDown" as const),
         color: DIV_COL[d.type],
         text: d.type === "bull" ? "Bull div" : "Bear div",
         size: 1,
-      })));
-    }
+      })),
+      ...hunts.map((h) => ({
+        time: toUnixSeconds(h.date),
+        position: h.type === "high" ? ("aboveBar" as const) : ("belowBar" as const),
+        shape: "circle" as const,
+        color: "#f2a33a",
+        text: "Liq hunt",
+        size: 1,
+      })),
+    ].sort((a, b) => (a.time as number) - (b.time as number));
+    if (studyMarks.length) createSeriesMarkers(candleSeries, studyMarks);
     if (lines.rsi !== false) {
       const thr = ind.inputs.rsiThr;
       const pts = bars.filter((b) => b.rsi14 != null).map((b) => ({ time: toUnixSeconds(b.date), value: b.rsi14 as number, color: (b.rsi14 as number) >= thr ? "#3f9a6e" : (b.rsi14 as number) <= 30 ? "#c25560" : "#8f9bb3" }));
