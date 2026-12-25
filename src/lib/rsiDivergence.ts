@@ -9,6 +9,8 @@ export interface Divergence {
   from: { date: string; price: number; rsi: number };
   to: { date: string; price: number; rsi: number };
   gap: number; // RSI points between the two swings
+  i1: number; // bar index of each swing
+  i2: number;
 }
 
 const MIN_GAP = 3;
@@ -35,7 +37,7 @@ export function findDivergences(bars: ChartBar[], tf: "d" | "w" | "m"): Divergen
       const gap = sign * ((bars[p1].rsi14 as number) - (bars[p2].rsi14 as number));
       if (!(x[p2] > x[p1] && gap >= MIN_GAP)) continue;
       const pt = (i: number) => ({ date: bars[i].date, price: bars[i].close, rsi: bars[i].rsi14 as number });
-      out.push({ type, from: pt(p1), to: pt(p2), gap: Math.round(gap * 10) / 10 });
+      out.push({ type, from: pt(p1), to: pt(p2), gap: Math.round(gap * 10) / 10, i1: p1, i2: p2 });
     }
   }
   return out.sort((a, b) => (a.to.date < b.to.date ? -1 : 1));

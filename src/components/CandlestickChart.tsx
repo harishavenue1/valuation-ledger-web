@@ -93,7 +93,7 @@ export interface LineVisibility {
   rs: boolean; // the two Relative Strength (vs Nifty 500) panes
   rsi: boolean; // the RSI pane (the first pane under the price)
   rsiDiv: boolean; // RSI divergence: a marker and a joining line on the price and in the RSI pane
-  liq: boolean; // liquidity hunts: a wick through a prior swing high/low that closes back inside
+  liq: boolean; // liquidity hunts: a twice-rejected level is broken, an RSI divergence forms beyond it, the swing between its points breaks
   avgBuy: boolean; // a price-axis tag at your average buy price (held stocks)
   tradeMarks: boolean; // your buys and sells from the ledger, pinned to their bar
   logScale: boolean;
@@ -429,7 +429,8 @@ export default function CandlestickChart({
     // in the indicator inputs). The line is green at or above the strategy's threshold (66 by default), red at the lower guide or below, grey in between.
     // RSI divergence (rsiDivergence.ts): a dashed line joining the two swings on the price and, when the RSI pane is on, between the two RSI values,
     // with a "Bull div" / "Bear div" marker on the second swing. Bullish green, bearish red.
-    const divs = lines.rsiDiv !== false ? findDivergences(bars, tf) : [];
+    const allDivs = findDivergences(bars, tf); // the liquidity-hunt setup is built on these too, so they are found even when the Div markers are off
+    const divs = lines.rsiDiv !== false ? allDivs : [];
     const DIV_COL = { bull: "#26a69a", bear: "#ef5350" };
     if (divs.length) {
       for (const d of divs) {
@@ -440,18 +441,27 @@ export default function CandlestickChart({
         priceLine.setData([{ time: toUnixSeconds(d.from.date), value: d.from.price }, { time: toUnixSeconds(d.to.date), value: d.to.price }]);
       }
     }
-    // Liquidity hunts (liquidityHunt.ts): a dotted amber line at the swept swing high/low from its bar to the sweep bar, and a "Liq hunt" circle on the
-    // sweep bar (above it for a high that was swept, below for a low). Markers of both studies share one markers layer.
-    const hunts = lines.liq !== false ? findHunts(bars, tf) : [];
+    // Liquidity hunts (liquidityHunt.ts, the video's setup): a level price rejected twice is broken, an RSI divergence forms beyond it, and the swing
+    // between the divergence's two points breaks. Drawn: the level (dotted amber, from its first touch to the hunt), the trigger swing (dashed, to the entry
+    // or the latest bar), an amber "Liq hunt" circle on the divergence's second swing (it replaces that divergence's own marker) and, once the swing breaks,
+    // a "Liq long" / "Liq short" arrow on the entry bar with what it did after (best of 1R / 2R reached before the stop, a cross when stopped first).
+    const hunts = lines.liq !== false ? findHunts(bars, tf, allDivs) : [];
+    const huntKeys = new Set(hunts.map((h) => h.div.type + h.div.to.date));
     for (const h of hunts) {
-      const hl = chart.addSeries(LineSeries, {
+      const lvl = chart.addSeries(LineSeries, {
         color: "#f2a33a", lineWidth: 1, lineStyle: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
         autoscaleInfoProvider: () => null,
       }, 0);
-      hl.setData([{ time: toUnixSeconds(h.swingDate), value: h.level }, { time: toUnixSeconds(h.date), value: h.level }]);
+      lvl.setData([{ time: toUnixSeconds(h.levelFrom), value: h.level }, { time: toUnixSeconds(h.huntDate), value: h.level }]);
+      const trg = chart.addSeries(LineSeries, {
+        color: "rgba(242, 163, 58, 0.7)", lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+        autoscaleInfoProvider: () => null,
+      }, 0);
+      trg.setData([{ time: toUnixSeconds(h.huntDate), value: h.trigger }, { time: toUnixSeconds(h.entryDate ?? bars[bars.length - 1].date), value: h.trigger }]);
     }
+    const resultTag = (r: string | null) => (r === "2R" ? " ✓2R" : r === "1R" ? " ✓1R" : r === "stop" ? " ✗" : "");
     const studyMarks = [
-      ...divs.map((d) => ({
+      ...divs.filter((d) => !huntKeys.has(d.type + d.to.date)).map((d) => ({
         time: toUnixSeconds(d.to.date),
         position: d.type === "bull" ? ("belowBar" as const) : ("aboveBar" as const),
         shape: d.type === "bull" ? ("arrowUp" as const) : ("arrowDown" as const),
@@ -460,11 +470,19 @@ export default function CandlestickChart({
         size: 1,
       })),
       ...hunts.map((h) => ({
-        time: toUnixSeconds(h.date),
-        position: h.type === "high" ? ("aboveBar" as const) : ("belowBar" as const),
+        time: toUnixSeconds(h.huntDate),
+        position: h.side === "long" ? ("belowBar" as const) : ("aboveBar" as const),
         shape: "circle" as const,
         color: "#f2a33a",
         text: "Liq hunt",
+        size: 1,
+      })),
+      ...hunts.filter((h) => h.entryDate).map((h) => ({
+        time: toUnixSeconds(h.entryDate as string),
+        position: h.side === "long" ? ("belowBar" as const) : ("aboveBar" as const),
+        shape: h.side === "long" ? ("arrowUp" as const) : ("arrowDown" as const),
+        color: h.side === "long" ? DIV_COL.bull : DIV_COL.bear,
+        text: (h.side === "long" ? "Liq long" : "Liq short") + resultTag(h.result),
         size: 1,
       })),
     ].sort((a, b) => (a.time as number) - (b.time as number));
