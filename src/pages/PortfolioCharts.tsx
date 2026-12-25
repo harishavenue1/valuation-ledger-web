@@ -34,6 +34,7 @@ const LINE_TOGGLES: { key: keyof LineVisibility; label: string }[] = [
   { key: "smLines", label: "SmartMoney Lines (EMA10/EMA20/Trend)" },
   { key: "smChannel", label: "SmartMoney Channel" },
   { key: "volume", label: "Volume" },
+  { key: "rsi", label: "RSI pane" },
   { key: "rs", label: "Relative Strength panes (vs Nifty 500)" },
   { key: "avgBuy", label: "My average buy price" },
   { key: "tradeMarks", label: "My buys & sells (ledger)" },
@@ -624,6 +625,14 @@ export default function PortfolioCharts() {
             </div>
             <ZonesMenu z={zoneTool} />
             <button
+              onClick={() => toggleLine("rsi")}
+              aria-pressed={lineVisibility.rsi !== false}
+              className={`h-8 px-2.5 rounded hover:bg-[#2a2e39] text-[13px] shrink-0 ${lineVisibility.rsi !== false ? "text-[#5b8def]" : "text-[#787b86]"}`}
+              title={lineVisibility.rsi !== false ? "Hide the RSI pane" : "Show the RSI pane"}
+            >
+              RSI
+            </button>
+            <button
               onClick={() => toggleLine("rs")}
               aria-pressed={lineVisibility.rs !== false}
               className={`h-8 px-2.5 rounded hover:bg-[#2a2e39] text-[13px] shrink-0 ${lineVisibility.rs !== false ? "text-[#5b8def]" : "text-[#787b86]"}`}
@@ -745,6 +754,12 @@ export default function PortfolioCharts() {
               <span className="inline-block w-2 h-2 rounded-full bg-orange-500 mr-1" />
               QB Trail (34{sfx}) {fmtNum(last.qb_trail, 2)}
             </span>
+            {lineVisibility.rsi !== false && (
+              <span>
+                <span className="inline-block w-2 h-2 rounded-full bg-slate-400 mr-1" />
+                RSI {ind.inputs.rsiLen} {fmtNum(last.rsi14, 1)}
+              </span>
+            )}
             {lineVisibility.rs !== false && (
               <>
                 <span>
@@ -839,8 +854,7 @@ export default function PortfolioCharts() {
             <b>QB Upper/QB Trail</b> are quantBollinger's 55W-SMA+3.7σ band and 34W EMA trail — 🔼 lime "QB" marker on a weekly close breaking
             above the band, 🔽 red "QB" on a weekly close breaking below the trail. <b>SM Entry/SM Sell/SM Close</b> are SmartMoney (Vivek
             Equity Tool) — an EMA(10)/EMA(20) vs SMA(40) trend inside a Wilder-ATR(40)×0.618 neutral channel, driving a state machine carried
-            bar-to-bar. There's no separate RSI sub-panel — the RSI&gt;66 marker above already surfaces it; RSI14's own current value is
-            still in the legend. Fetched fresh from Yahoo Finance on each visit — not cached.
+            bar-to-bar. The <b>RSI pane</b> under the price is RSI({ind.inputs.rsiLen}) on the chart's own timeframe with 70 / 50 / 30 guides, green at or above {ind.inputs.rsiThr} (the strategy's RSI&gt;{ind.inputs.rsiThr} threshold) and red at 30 or below; the RSI button hides it. Fetched fresh from Yahoo Finance on each visit — not cached.
           </MethodologyNote>
         </div>
       </div>

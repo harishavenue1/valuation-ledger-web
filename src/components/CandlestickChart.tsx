@@ -54,6 +54,9 @@ import { DEFAULT_IND, IndSettings, hexA } from "../lib/indicator";
 // wrapper div), so a page can make it as large as the available
 // layout allows instead of this component dictating a fixed size.
 //
+// 2026-12-25 ("add RSI indicator to our charts") — an RSI pane is back, this time as a switch (the RSI button / Settings, on by default): RSI on the
+// chart's own timeframe, the first pane under the price, above the two RS panes. The server already sends `rsi14` on every bar.
+//
 // 2026-09-28 ("also dont show the text") — every overlay LineSeries
 // had `priceLineVisible: false, lastValueVisible: false` yet was still
 // showing a floating colored "title" pill mid-pane at its last value
@@ -86,6 +89,7 @@ export interface LineVisibility {
   // lives in the same settings object/panel/localStorage entry as
   // everything else here rather than its own separate piece of state.
   rs: boolean; // the two Relative Strength (vs Nifty 500) panes
+  rsi: boolean; // the RSI pane (the first pane under the price)
   avgBuy: boolean; // a price-axis tag at your average buy price (held stocks)
   tradeMarks: boolean; // your buys and sells from the ledger, pinned to their bar
   logScale: boolean;
@@ -106,6 +110,7 @@ export const DEFAULT_LINE_VISIBILITY: LineVisibility = {
   lvl52: false,
   lvlAth: true,
   rs: true,
+  rsi: true,
   avgBuy: true,
   tradeMarks: true,
   logScale: true,
@@ -414,10 +419,28 @@ export default function CandlestickChart({
     const fullH = chart.paneSize(0).height; // before any sub-pane exists: the whole plot height
     let subPanes = 0;
 
+    // RSI (the period in the indicator inputs, 14 by default) on the chart's own timeframe, fixed 0-100 with 70 / 50 / 30 guides. The line is
+    // green at or above the strategy's threshold (66 by default, myLongTermInvestingStrategy's RSI>66), red at 30 or below, grey in between.
+    if (lines.rsi !== false) {
+      const thr = ind.inputs.rsiThr;
+      const pts = bars.filter((b) => b.rsi14 != null).map((b) => ({ time: toUnixSeconds(b.date), value: b.rsi14 as number, color: (b.rsi14 as number) >= thr ? "#3f9a6e" : (b.rsi14 as number) <= 30 ? "#c25560" : "#8f9bb3" }));
+      if (pts.length) {
+        const rsiS = chart.addSeries(LineSeries, {
+          color: "#8f9bb3", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false,
+          priceFormat: { type: "price", precision: 1, minMove: 0.1 },
+          autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
+        }, 1 + subPanes);
+        rsiS.setData(pts);
+        for (const price of [70, 50, 30]) rsiS.createPriceLine({ price, color: "rgba(120, 123, 134, 0.45)", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
+        rsiS.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: { top: 0.1, bottom: 0.1 } });
+        subPanes++;
+      }
+    }
+
     // Relative Strength vs the Nifty 500 (bharatTrader's indicator), twice: two look-back periods in bars, each in its own pane
     // under the RSI. The line is green above zero and red below (the script's "toggle colour on crossovers"), with a zero line.
     if (lines.rs !== false) {
-      let paneIdx = 1;
+      let paneIdx = 1 + subPanes;
       for (const key of ["rs_a", "rs_b"] as const) {
         const pts = bars.filter((b) => b[key] != null).map((b) => ({ time: toUnixSeconds(b.date), value: b[key] as number, color: (b[key] as number) > 0 ? "#3f9a6e" : "#c25560" }));
         if (!pts.length) continue;
@@ -432,7 +455,7 @@ export default function CandlestickChart({
     }
     if (subPanes > 0) {
       // every sub-pane the same modest height, the price pane keeps the rest
-      const sub = Math.max(72, Math.min(130, Math.round(fullH * (subPanes === 1 ? 0.22 : 0.17))));
+      const sub = Math.max(subPanes > 2 ? 64 : 72, Math.min(130, Math.round(fullH * (subPanes === 1 ? 0.22 : subPanes === 2 ? 0.17 : 0.13))));
       const ps = chart.panes();
       for (let i = 1; i <= subPanes; i++) ps[i]?.setHeight(sub);
       ps[0]?.setHeight(Math.max(120, fullH - sub * subPanes));
