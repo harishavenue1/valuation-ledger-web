@@ -3487,7 +3487,7 @@ def _run_sm_zone(symbols, name_map, sector_map):
         return None, "no stock had enough weekly history"
     rows.sort(key=lambda r: abs(r["dist_pct"]))
     return {"label": "SM entry zone", "push_rows": rows, "scanned": scanned, "skipped": skipped,
-            "extra": {"as_of": last_day.date().isoformat(), "long_now": long_now, "entry_now": entry_now, "ran_at": int(time.time())}}, None
+            "extra": {"as_of": last_day.date().isoformat(), "scanned": scanned, "long_now": long_now, "entry_now": entry_now, "ran_at": int(time.time())}}, None
 
 
 def _run_sharpe_momentum(symbols, name_map, sector_map):
