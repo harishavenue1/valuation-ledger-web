@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, PriceScaleMode, Time, UTCTimestamp, createChart } from "lightweight-charts";
+import { CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, PriceScaleMode, Time, UTCTimestamp, createChart, createSeriesMarkers } from "lightweight-charts";
 import { ChartBar, ChartLevel } from "../lib/api";
 import { BandSeries } from "./BandSeries";
 import { MarkerEvent, MarkersPrimitive } from "./ChartMarkers";
@@ -10,6 +10,7 @@ import { zoneDay, ZoneView } from "./ZonesMenu";
 import { AnchorSpec, computeAvwap } from "../lib/avwap";
 import ChartDrawings, { ChartHandle, TOOLBAR_W } from "./ChartDrawings";
 import { DEFAULT_IND, IndSettings, hexA } from "../lib/indicator";
+import { findDivergences } from "../lib/rsiDivergence";
 
 // 2026-09-27 ("start with the chart") — the app's other charts
 // (StrategicAlpha's TimeSeriesChart, PortfolioAllocation's SectorDonut)
@@ -90,6 +91,7 @@ export interface LineVisibility {
   // everything else here rather than its own separate piece of state.
   rs: boolean; // the two Relative Strength (vs Nifty 500) panes
   rsi: boolean; // the RSI pane (the first pane under the price)
+  rsiDiv: boolean; // RSI divergence: a marker and a joining line on the price and in the RSI pane
   avgBuy: boolean; // a price-axis tag at your average buy price (held stocks)
   tradeMarks: boolean; // your buys and sells from the ledger, pinned to their bar
   logScale: boolean;
@@ -111,6 +113,7 @@ export const DEFAULT_LINE_VISIBILITY: LineVisibility = {
   lvlAth: true,
   rs: true,
   rsi: true,
+  rsiDiv: true,
   avgBuy: true,
   tradeMarks: true,
   logScale: true,
@@ -421,6 +424,27 @@ export default function CandlestickChart({
 
     // RSI (the period in the indicator inputs, 14 by default) on the chart's own timeframe, fixed 0-100 with 70 / 50 / 30 guides. The line is
     // green at or above the strategy's threshold (66 by default, myLongTermInvestingStrategy's RSI>66), red at 30 or below, grey in between.
+    // RSI divergence (rsiDivergence.ts): a dashed line joining the two swings on the price and, when the RSI pane is on, between the two RSI values,
+    // with a "Bull div" / "Bear div" marker on the second swing. Bullish green, bearish red.
+    const divs = lines.rsiDiv !== false ? findDivergences(bars, tf) : [];
+    const DIV_COL = { bull: "#26a69a", bear: "#ef5350" };
+    if (divs.length) {
+      for (const d of divs) {
+        const priceLine = chart.addSeries(LineSeries, {
+          color: DIV_COL[d.type], lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+          autoscaleInfoProvider: () => null,
+        }, 0);
+        priceLine.setData([{ time: toUnixSeconds(d.from.date), value: d.from.price }, { time: toUnixSeconds(d.to.date), value: d.to.price }]);
+      }
+      createSeriesMarkers(candleSeries, divs.map((d) => ({
+        time: toUnixSeconds(d.to.date),
+        position: d.type === "bull" ? ("belowBar" as const) : ("aboveBar" as const),
+        shape: d.type === "bull" ? ("arrowUp" as const) : ("arrowDown" as const),
+        color: DIV_COL[d.type],
+        text: d.type === "bull" ? "Bull div" : "Bear div",
+        size: 1,
+      })));
+    }
     if (lines.rsi !== false) {
       const thr = ind.inputs.rsiThr;
       const pts = bars.filter((b) => b.rsi14 != null).map((b) => ({ time: toUnixSeconds(b.date), value: b.rsi14 as number, color: (b.rsi14 as number) >= thr ? "#3f9a6e" : (b.rsi14 as number) <= 30 ? "#c25560" : "#8f9bb3" }));
@@ -431,6 +455,10 @@ export default function CandlestickChart({
           autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
         }, 1 + subPanes);
         rsiS.setData(pts);
+        for (const d of divs) {
+          const dl = chart.addSeries(LineSeries, { color: DIV_COL[d.type], lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null }, 1 + subPanes);
+          dl.setData([{ time: toUnixSeconds(d.from.date), value: d.from.rsi }, { time: toUnixSeconds(d.to.date), value: d.to.rsi }]);
+        }
         for (const price of [70, 50, 30]) rsiS.createPriceLine({ price, color: "rgba(120, 123, 134, 0.45)", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
         rsiS.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: { top: 0.1, bottom: 0.1 } });
         subPanes++;
