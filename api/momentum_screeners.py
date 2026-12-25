@@ -3424,6 +3424,72 @@ def _run_zone_watch(symbols, name_map, sector_map):
             "skipped": len(failed), "extra": {"supply": supply, "symbols": mine, "failed": failed, "ran_at": int(time.time())}}, None
 
 
+def _run_sm_zone(symbols, name_map, sector_map):
+    """Buy Trigger -> "SM entry zone" tab: SmartMoney on the weekly bars of every NSE-750 stock, from the app's own NSE daily files, using the chart's own
+    SmartMoney code (_chart_sm_series), so what is listed here is what the weekly chart marks. Keeps the stocks within 20% of the entry line (the top of the
+    neutral channel, SMA40 + 0.618 x ATR40): the page narrows it from there. Includes the week still in progress, as the chart does. Manual only (Run now)."""
+    import _bhav as bh
+
+    since = (date.today() - timedelta(days=bh.DEEP_DAYS)).isoformat()
+    conn = get_conn()
+    try:
+        bh.ensure_tables(conn)
+        actions = bh.load_actions(conn)
+        # 60 symbols at a time and only their weekly bars kept: all 750 daily frames at once peaked at ~490 MB, and the host has 512
+        parts, last_day = [], None
+        for i in range(0, len(symbols), 60):
+            df = bh.load_frame(conn, since, symbols=set(symbols[i:i + 60]))
+            if df.empty:
+                continue
+            df = bh.adjust_frame(df, actions, bh.find_jumps(df)).dropna(subset=["o", "h", "l", "c"])
+            last_day = df["date"].max() if last_day is None else max(last_day, df["date"].max())
+            df["wk"] = df["date"] - pd.to_timedelta(df["date"].dt.weekday, unit="D")  # a week keyed on its Monday, as the chart's store bars are
+            parts.append(df.groupby(["symbol", "wk"], sort=True).agg(o=("o", "first"), h=("h", "max"), l=("l", "min"), c=("c", "last")).reset_index())
+            del df
+    finally:
+        conn.close()
+    if not parts:
+        return None, "no stored price bars yet: run the NSE daily file job (bhavStore) first"
+    wk = pd.concat(parts, ignore_index=True)
+    del parts
+    rows, scanned, skipped, long_now, entry_now = [], 0, 0, 0, 0
+    for sym, g in wk.groupby("symbol", sort=False):
+        if bh._is_fund(sym):
+            continue
+        if len(g) < SM_MIN_HISTORY_WEEKS or g["wk"].iloc[-1] < last_day - pd.Timedelta(days=13):  # too new, or not trading lately
+            skipped += 1
+            continue
+        sm = _chart_sm_series(g["o"].tolist(), g["h"].tolist(), g["l"].tolist(), g["c"].tolist(), CHART_IND_DEFAULTS)
+        n = len(g)
+        top, bot = sm["ch_top"][-1], sm["ch_bot"][-1]
+        if top is None or bot is None:
+            skipped += 1
+            continue
+        scanned += 1
+        close = float(g["c"].iloc[-1])
+        state = sm["state"][-1]
+        buys = [i for i, b in enumerate(sm["buy"]) if b]
+        entered = buys[-1] if state == 1 and buys else None
+        long_now += state == 1
+        entry_now += entered == n - 1
+        dist = (close / top - 1) * 100
+        if abs(dist) > 20:
+            continue
+        rows.append({
+            "symbol": sym, "name": name_map.get(sym, sym), "sector": sector_map.get(sym, ""), "price": round(close, 2),
+            "ch_top": top, "ch_bot": bot, "trend": round(sm["trend"][-1], 2), "ema10": round(sm["fast1"][-1], 2), "ema20": round(sm["fast2"][-1], 2),
+            "ema_ok": sm["fast1"][-1] > sm["fast2"][-1], "dist_pct": round(dist, 1), "state": state,
+            "status": "sell" if state == -1 else "waiting" if state == 0 else "entry_now" if entered == n - 1 else "long",
+            "entry_date": g["wk"].iloc[entered].date().isoformat() if entered is not None else None,
+            "weeks_since": n - 1 - entered if entered is not None else None,
+        })
+    if not scanned:
+        return None, "no stock had enough weekly history"
+    rows.sort(key=lambda r: abs(r["dist_pct"]))
+    return {"label": "SM entry zone", "push_rows": rows, "scanned": scanned, "skipped": skipped,
+            "extra": {"as_of": last_day.date().isoformat(), "long_now": long_now, "entry_now": entry_now, "ran_at": int(time.time())}}, None
+
+
 def _run_sharpe_momentum(symbols, name_map, sector_map):
     """Sharpe Momentum page: today's ranking by Momo India's public backtest #1 rules (api/_sharpe_momentum.py), from the stored NSE daily files. Manual only: no schedule, in no chain."""
     from _sharpe_momentum import build
@@ -6609,6 +6675,55 @@ def _chart_rows(symbol, base_tf, warm=None):
     return rows, bse_only
 
 
+def _chart_sm_series(opens, highs, lows, closes, ind):
+    """SmartMoney (Vivek Equity Tool) on any bar series, ported verbatim from the Pine script, including its bar-to-bar carried state
+    (smCondition). One implementation for the chart's SM markers and channel and for the Buy Trigger "SM entry zone" scan, so the two always agree.
+    Returns a dict of per-bar lists: fast1, fast2, trend, ch_top, ch_bot, buy, sell, close, state."""
+    n = len(closes)
+    sm_fast1 = _chart_ema(closes, int(ind["sm1"]))
+    sm_fast2 = _chart_ema(closes, int(ind["sm2"]))
+    sm_trend = _chart_sma(closes, int(ind["smSma"]))
+    tr = [highs[i] - lows[i] if i == 0 else max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1])) for i in range(n)]
+    sm_atr_raw = _chart_wilder_rma(tr, int(ind["smSma"]))
+    sm_atr = [round(v * ind["smMult"], 4) if v is not None else None for v in sm_atr_raw]
+
+    sm_buy, sm_sell, sm_close = [False] * n, [False] * n, [False] * n
+    sm_state = [0] * n  # the state machine's position after each bar: 1 long, -1 short, 0 flat
+    sm_ch_top, sm_ch_bot = [None] * n, [None] * n
+    prev_condition = 0
+    for i in range(n):
+        if sm_trend[i] is None or sm_atr[i] is None or sm_fast1[i] is None or sm_fast2[i] is None:
+            sm_buy[i] = sm_sell[i] = sm_close[i] = False
+            continue
+        ch_top = sm_trend[i] + sm_atr[i]
+        ch_bot = sm_trend[i] - sm_atr[i]
+        sm_ch_top[i] = round(ch_top, 2)
+        sm_ch_bot[i] = round(ch_bot, 2)
+        in_range = (opens[i] <= ch_top or closes[i] <= ch_top) and (opens[i] >= ch_bot or closes[i] >= ch_bot)
+        direction = 0 if in_range else (1 if closes[i] >= sm_trend[i] else -1)
+        buy_cond = direction == 1 and sm_fast1[i] > sm_fast2[i]
+        sell_cond = direction == -1 and sm_fast1[i] < sm_fast2[i]
+        buy_close_cond = direction == 1 and sm_fast1[i] < sm_fast2[i]
+        sell_close_cond = direction == -1 and sm_fast1[i] > sm_fast2[i]
+        close_cond = buy_close_cond or sell_close_cond
+
+        if prev_condition != 1 and buy_cond:
+            condition = 1
+        elif prev_condition != -1 and sell_cond:
+            condition = -1
+        elif prev_condition != 0 and close_cond:
+            condition = 0
+        else:
+            condition = prev_condition
+
+        sm_buy[i] = condition == 1 and prev_condition != 1
+        sm_sell[i] = condition == -1 and prev_condition != -1
+        sm_close[i] = prev_condition != 0 and close_cond
+        prev_condition = condition
+        sm_state[i] = condition
+    return {"fast1": sm_fast1, "fast2": sm_fast2, "trend": sm_trend, "ch_top": sm_ch_top, "ch_bot": sm_ch_bot, "buy": sm_buy, "sell": sm_sell, "close": sm_close, "state": sm_state}
+
+
 def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
     ind = ind or CHART_IND_DEFAULTS
     """tf: "d" daily, "w" weekly (the account's own timeframe — all three signal
@@ -6661,45 +6776,9 @@ def _run_chart_data_uncached(symbol, range_param, tf="w", ind=None):
 
     # ── system 3: SmartMoney (Vivek Equity Tool) — ported verbatim,
     # including the bar-to-bar carried state machine (smCondition).
-    sm_fast1 = _chart_ema(closes, int(ind["sm1"]))
-    sm_fast2 = _chart_ema(closes, int(ind["sm2"]))
-    sm_trend = _chart_sma(closes, int(ind["smSma"]))
-    tr = [highs[i] - lows[i] if i == 0 else max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1])) for i in range(n)]
-    sm_atr_raw = _chart_wilder_rma(tr, int(ind["smSma"]))
-    sm_atr = [round(v * ind["smMult"], 4) if v is not None else None for v in sm_atr_raw]
-
-    sm_buy, sm_sell, sm_close = [False] * n, [False] * n, [False] * n
-    sm_ch_top, sm_ch_bot = [None] * n, [None] * n
-    prev_condition = 0
-    for i in range(n):
-        if sm_trend[i] is None or sm_atr[i] is None or sm_fast1[i] is None or sm_fast2[i] is None:
-            sm_buy[i] = sm_sell[i] = sm_close[i] = False
-            continue
-        ch_top = sm_trend[i] + sm_atr[i]
-        ch_bot = sm_trend[i] - sm_atr[i]
-        sm_ch_top[i] = round(ch_top, 2)
-        sm_ch_bot[i] = round(ch_bot, 2)
-        in_range = (opens[i] <= ch_top or closes[i] <= ch_top) and (opens[i] >= ch_bot or closes[i] >= ch_bot)
-        direction = 0 if in_range else (1 if closes[i] >= sm_trend[i] else -1)
-        buy_cond = direction == 1 and sm_fast1[i] > sm_fast2[i]
-        sell_cond = direction == -1 and sm_fast1[i] < sm_fast2[i]
-        buy_close_cond = direction == 1 and sm_fast1[i] < sm_fast2[i]
-        sell_close_cond = direction == -1 and sm_fast1[i] > sm_fast2[i]
-        close_cond = buy_close_cond or sell_close_cond
-
-        if prev_condition != 1 and buy_cond:
-            condition = 1
-        elif prev_condition != -1 and sell_cond:
-            condition = -1
-        elif prev_condition != 0 and close_cond:
-            condition = 0
-        else:
-            condition = prev_condition
-
-        sm_buy[i] = condition == 1 and prev_condition != 1
-        sm_sell[i] = condition == -1 and prev_condition != -1
-        sm_close[i] = prev_condition != 0 and close_cond
-        prev_condition = condition
+    sm = _chart_sm_series(opens, highs, lows, closes, ind)
+    sm_fast1, sm_fast2, sm_trend, sm_ch_top, sm_ch_bot = sm["fast1"], sm["fast2"], sm["trend"], sm["ch_top"], sm["ch_bot"]
+    sm_buy, sm_sell, sm_close = sm["buy"], sm["sell"], sm["close"]
 
     if tf != "w":  # the Pine script gates every signal to the weekly chart: lines only on D / M (SmartMoney can opt in to any timeframe)
         qb_buy = qb_sell = mltis_buy = mltis_sell = [False] * n
@@ -7519,6 +7598,7 @@ SCREENER_RUNNERS = {
     "pfFundamentals": _run_pf_fundamentals,
     "sharpeMomentum": _run_sharpe_momentum,
     "zoneWatch": _run_zone_watch,
+    "smZone": _run_sm_zone,
     "bhavTechnicals": _run_bhav_technicals,
     "weeklyPatterns": _run_weekly_patterns,
     "businessRadar": _run_business_radar,
