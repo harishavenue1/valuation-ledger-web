@@ -138,9 +138,12 @@ export default function IndicatorSettings({
                 <NumRow label="Monthly EMA 2" v={I.m2} set={(n) => inp("m2", n)} />
                 <NumRow label="Monthly EMA 3 (slow / exit)" v={I.m3} set={(n) => inp("m3", n)} />
               </Group>
-              <Group title="EMA ribbon">
+              <Group title="RSI (pane, divergence and the RSI>66 signal)">
                 <NumRow label="RSI length (periods)" v={I.rsiLen} set={(n) => inp("rsiLen", n)} />
-                <NumRow label="RSI threshold" v={I.rsiThr} set={(n) => inp("rsiThr", n)} />
+                <NumRow label="Green at or above (also the strategy's RSI threshold)" v={I.rsiThr} set={(n) => inp("rsiThr", n)} />
+                <NumRow label="Upper guide" v={I.rsiUp} set={(n) => inp("rsiUp", n)} />
+                <NumRow label="Middle guide" v={I.rsiMid} set={(n) => inp("rsiMid", n)} />
+                <NumRow label="Lower guide (red at or below)" v={I.rsiLo} set={(n) => inp("rsiLo", n)} />
               </Group>
               <Group title="Relative Strength vs Nifty 500 (two panes)">
                 <NumRow label="RS period 1 (bars)" v={I.rsA} set={(n) => inp("rsA", n)} />

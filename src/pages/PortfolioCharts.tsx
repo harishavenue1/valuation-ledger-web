@@ -872,7 +872,7 @@ export default function PortfolioCharts() {
             <b>QB Upper/QB Trail</b> are quantBollinger's 55W-SMA+3.7σ band and 34W EMA trail — 🔼 lime "QB" marker on a weekly close breaking
             above the band, 🔽 red "QB" on a weekly close breaking below the trail. <b>SM Entry/SM Sell/SM Close</b> are SmartMoney (Vivek
             Equity Tool) — an EMA(10)/EMA(20) vs SMA(40) trend inside a Wilder-ATR(40)×0.618 neutral channel, driving a state machine carried
-            bar-to-bar. The <b>RSI pane</b> under the price is RSI({ind.inputs.rsiLen}) on the chart's own timeframe with 70 / 50 / 30 guides, green at or above {ind.inputs.rsiThr} (the strategy's RSI&gt;{ind.inputs.rsiThr} threshold) and red at 30 or below; the RSI button hides it. Fetched fresh from Yahoo Finance on each visit — not cached.
+            bar-to-bar. The <b>RSI pane</b> under the price is RSI({ind.inputs.rsiLen}) on the chart's own timeframe with {ind.inputs.rsiUp} / {ind.inputs.rsiMid} / {ind.inputs.rsiLo} guides, green at or above {ind.inputs.rsiThr} (the strategy's RSI&gt;{ind.inputs.rsiThr} threshold) and red at {ind.inputs.rsiLo} or below (length, threshold and guides: Indicators → Inputs); the RSI button hides it. Fetched fresh from Yahoo Finance on each visit — not cached.
           </MethodologyNote>
         </div>
       </div>

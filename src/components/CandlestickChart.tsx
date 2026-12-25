@@ -294,7 +294,7 @@ export default function CandlestickChart({
   pickRef.current = { pickMode, onPick };
   const indOn = !ind.hidden && ind.vis[tf];
   const tradesKey = JSON.stringify(trades ?? []);
-  const indKey = JSON.stringify([ind.style, indOn, ind.inputs.extPct, ind.inputs.rsiThr, ind.inputs.rsiLow]);
+  const indKey = JSON.stringify([ind.style, indOn, ind.inputs.extPct, ind.inputs.rsiThr, ind.inputs.rsiLow, ind.inputs.rsiUp, ind.inputs.rsiMid, ind.inputs.rsiLo]);
   const anchorsKey = JSON.stringify((anchors ?? []).filter((a) => a.enabled && a.date));
   const containerRef = useRef<HTMLDivElement>(null);
   // OHLC readout under the cursor (TradingView's top-left legend); the latest bar when the cursor is off the chart
@@ -425,8 +425,8 @@ export default function CandlestickChart({
     const fullH = chart.paneSize(0).height; // before any sub-pane exists: the whole plot height
     let subPanes = 0;
 
-    // RSI (the period in the indicator inputs, 14 by default) on the chart's own timeframe, fixed 0-100 with 70 / 50 / 30 guides. The line is
-    // green at or above the strategy's threshold (66 by default, myLongTermInvestingStrategy's RSI>66), red at 30 or below, grey in between.
+    // RSI (the period in the indicator inputs, 14 by default) on the chart's own timeframe, fixed 0-100 with three guides (70 / 50 / 30 by default, all
+    // in the indicator inputs). The line is green at or above the strategy's threshold (66 by default), red at the lower guide or below, grey in between.
     // RSI divergence (rsiDivergence.ts): a dashed line joining the two swings on the price and, when the RSI pane is on, between the two RSI values,
     // with a "Bull div" / "Bear div" marker on the second swing. Bullish green, bearish red.
     const divs = lines.rsiDiv !== false ? findDivergences(bars, tf) : [];
@@ -471,7 +471,7 @@ export default function CandlestickChart({
     if (studyMarks.length) createSeriesMarkers(candleSeries, studyMarks);
     if (lines.rsi !== false) {
       const thr = ind.inputs.rsiThr;
-      const pts = bars.filter((b) => b.rsi14 != null).map((b) => ({ time: toUnixSeconds(b.date), value: b.rsi14 as number, color: (b.rsi14 as number) >= thr ? "#3f9a6e" : (b.rsi14 as number) <= 30 ? "#c25560" : "#8f9bb3" }));
+      const pts = bars.filter((b) => b.rsi14 != null).map((b) => ({ time: toUnixSeconds(b.date), value: b.rsi14 as number, color: (b.rsi14 as number) >= thr ? "#3f9a6e" : (b.rsi14 as number) <= ind.inputs.rsiLo ? "#c25560" : "#8f9bb3" }));
       if (pts.length) {
         const rsiS = chart.addSeries(LineSeries, {
           color: "#8f9bb3", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false,
@@ -483,7 +483,7 @@ export default function CandlestickChart({
           const dl = chart.addSeries(LineSeries, { color: DIV_COL[d.type], lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null }, 1 + subPanes);
           dl.setData([{ time: toUnixSeconds(d.from.date), value: d.from.rsi }, { time: toUnixSeconds(d.to.date), value: d.to.rsi }]);
         }
-        for (const price of [70, 50, 30]) rsiS.createPriceLine({ price, color: "rgba(120, 123, 134, 0.45)", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
+        for (const price of [ind.inputs.rsiUp, ind.inputs.rsiMid, ind.inputs.rsiLo]) rsiS.createPriceLine({ price, color: "rgba(120, 123, 134, 0.45)", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
         rsiS.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: { top: 0.1, bottom: 0.1 } });
         subPanes++;
       }
