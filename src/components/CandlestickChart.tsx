@@ -184,6 +184,12 @@ function toUnixSeconds(dateStr: string): UTCTimestamp {
 // colours pixel-sampled from the screenshot (background #14171f, no grid).
 const CHART_BG = "#14171f";
 const RIGHT_GAP_BARS = 10; // empty bars after the latest candle, like TradingView
+// price-axis numbers as TradingView prints them: thousands separators, fewer decimals on dearer shares (their tick is bigger)
+function axisPriceFormat(last: number) {
+  const digits = last >= 10000 ? 0 : last >= 1000 ? 1 : 2;
+  const fmt = new Intl.NumberFormat("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return { type: "custom" as const, formatter: (p: number) => fmt.format(p), minMove: 1 / 10 ** digits };
+}
 const COMMON_LAYOUT = {
   layout: { background: { type: ColorType.Solid, color: CHART_BG }, textColor: "#a4a4a6", fontSize: 11 },
   grid: { vertLines: { visible: false }, horzLines: { visible: false } },
@@ -197,7 +203,7 @@ const COMMON_LAYOUT = {
     vertLine: { color: "rgba(145, 145, 145, 0.36)", width: 1 as const, style: LineStyle.Solid, labelBackgroundColor: "#2f333c", labelVisible: true },
     horzLine: { color: "rgba(145, 145, 145, 0.36)", width: 1 as const, style: LineStyle.Solid, labelBackgroundColor: "#2f333c", labelVisible: true },
   },
-  localization: { timeFormatter: (t: Time) => formatCrosshairDate(t) },
+  localization: { locale: "en-US", timeFormatter: (t: Time) => formatCrosshairDate(t) },
 };
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -338,18 +344,20 @@ export default function CandlestickChart({
         // and zooms with the RIGHT EDGE fixed (bars grow/shrink leftwards),
         // not around the cursor. The wheel is handled below for that; pinch
         // and axis-drag stay the library's own.
-        timeScale: { ...COMMON_LAYOUT.timeScale, rightOffset: RIGHT_GAP_BARS, minBarSpacing: 1, barSpacing: 8, lockVisibleTimeRangeOnResize: true }, // a wider chart (list hidden, full screen) shows the same span, bigger
+        timeScale: { ...COMMON_LAYOUT.timeScale, tickMarkMaxCharacterLength: 3, rightOffset: RIGHT_GAP_BARS, minBarSpacing: 1, barSpacing: 8, lockVisibleTimeRangeOnResize: true }, // a wider chart (list hidden, full screen) shows the same span, bigger
         handleScale: { mouseWheel: false, pinch: true, axisPressedMouseMove: true, axisDoubleClickReset: true },
         handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       });
       liveChart.current = chart;
-      chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.09, bottom: 0.07 } }); // the library's 20% / 10% squashed the candles next to TradingView
+      chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.1, bottom: 0.08 }, tickMarkDensity: 4 }); // margins and label spacing measured off TradingView
       setUpSeries(chart);
       if (candleRef) setHandle({ chart, series: candleRef, container });
     }
 
     function setUpSeries(chart: ReturnType<typeof createChart>) {
+    const priceFormat = axisPriceFormat(bars[bars.length - 1].close);
     const candleSeries = chart.addSeries(CandlestickSeries, {
+      priceFormat,
       upColor: UP_COLOR,
       downColor: DOWN_COLOR,
       borderVisible: false,
@@ -486,7 +494,8 @@ export default function CandlestickChart({
         size: 1,
       })),
     ].sort((a, b) => (a.time as number) - (b.time as number));
-    if (studyMarks.length) createSeriesMarkers(candleSeries, studyMarks);
+    // autoScale off: a "Bear div" label anywhere in the history was widening the price range even when off screen
+    if (studyMarks.length) createSeriesMarkers(candleSeries, studyMarks, { autoScale: false });
     // RSI (length in the indicator inputs) on the chart's own timeframe, drawn like the user's TradingView pane: purple, zoomed to the values on
     // screen, three solid guides (66 / 55 / 44 by default, in the indicator inputs).
     if (lines.rsi !== false) {
@@ -494,7 +503,7 @@ export default function CandlestickChart({
       const guides = [ind.inputs.rsiUp, ind.inputs.rsiMid, ind.inputs.rsiLo];
       if (pts.length) {
         const rsiS = chart.addSeries(LineSeries, {
-          color: "#7e57c2", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false,
+          color: "#7e57c2", lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
           priceFormat: { type: "price", precision: 2, minMove: 0.01 },
           // zooms to the values on screen like TradingView, always keeping the guides in view
           autoscaleInfoProvider: (original: () => any) => {
@@ -508,8 +517,8 @@ export default function CandlestickChart({
           const dl = chart.addSeries(LineSeries, { color: DIV_COL[d.type], lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null }, 1 + subPanes);
           dl.setData([{ time: toUnixSeconds(d.from.date), value: d.from.rsi }, { time: toUnixSeconds(d.to.date), value: d.to.rsi }]);
         }
-        guides.forEach((price, i) => rsiS.createPriceLine({ price, color: i === 0 ? "rgba(178, 181, 190, 0.55)" : "rgba(120, 123, 134, 0.45)", lineWidth: 1, lineStyle: 0, axisLabelVisible: false, title: "" }));
-        rsiS.priceScale().applyOptions({ mode: lines.logScale ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal, scaleMargins: { top: 0.08, bottom: 0.08 } });
+        guides.forEach((price, i) => rsiS.createPriceLine({ price, color: ["#9d6e30", "#55585e", "#2b4032"][i], lineWidth: 1, lineStyle: 0, axisLabelVisible: false, title: "" }));
+        rsiS.priceScale().applyOptions({ mode: lines.logScale ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal, scaleMargins: { top: 0.11, bottom: 0.11 }, tickMarkDensity: 3 });
         subPanes++;
         hasRsi = true;
       }
@@ -569,6 +578,7 @@ export default function CandlestickChart({
         lineStyle: isAth ? 0 : 2,
         priceLineVisible: false,
         lastValueVisible: !isAth,
+        priceFormat,
         crosshairMarkerVisible: false,
         autoscaleInfoProvider: () => null,
       });
@@ -583,7 +593,7 @@ export default function CandlestickChart({
     for (const a of (anchors ?? []).filter((x) => x.enabled && x.date)) {
       const pts = computeAvwap(bars, a.date);
       if (pts.length === 0) continue;
-      const line = chart.addSeries(LineSeries, { color: a.color, lineWidth: 2, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false });
+      const line = chart.addSeries(LineSeries, { priceFormat, color: a.color, lineWidth: 2, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false });
       line.setData(pts.map((p) => ({ time: toUnixSeconds(p.date), value: p.vwap })));
       for (let k = 1; k <= Math.min(3, Math.max(0, a.bands)); k++) {
         for (const sign of [1, -1]) {
@@ -657,12 +667,15 @@ export default function CandlestickChart({
       });
     }
 
-    // TradingView's own "High / Low" axis tags for the visible range
-    const hi = Math.max(...bars.map((b) => b.high));
-    const lo = Math.min(...bars.map((b) => b.low));
-    for (const [price, title] of [[hi, "High"], [lo, "Low"]] as [number, string][]) {
-      candleSeries.createPriceLine({ price, title, color: "transparent", lineVisible: false, axisLabelVisible: true, axisLabelColor: "#142a55", axisLabelTextColor: "#8fb3ff" });
-    }
+    // TradingView's own "High / Low" axis tags: the extremes of the bars on screen, moving with scroll and zoom
+    const hiLo = ["High", "Low"].map((title) => candleSeries.createPriceLine({ price: bars[bars.length - 1].close, title, color: "transparent", lineVisible: false, axisLabelVisible: true, axisLabelColor: "#142a55", axisLabelTextColor: "#8fb3ff" }));
+    chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+      if (!range) return;
+      const seen = bars.slice(Math.max(0, Math.ceil(range.from)), Math.max(0, Math.floor(range.to) + 1));
+      if (!seen.length) return;
+      hiLo[0].applyOptions({ price: Math.max(...seen.map((x) => x.high)) });
+      hiLo[1].applyOptions({ price: Math.min(...seen.map((x) => x.low)) });
+    });
 
     // fit every bar plus the right-hand gap (fitContent() would drop the gap)
     const sig = `${bars[0].date}|${bars.length}|${bars[bars.length - 1].date}`;
