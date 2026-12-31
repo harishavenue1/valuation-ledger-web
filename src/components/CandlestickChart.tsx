@@ -273,8 +273,10 @@ export default function CandlestickChart({
   zonesAsOf,
   brokenZones,
   onView,
+  showBars,
 }: {
   bars: ChartBar[];
+  showBars?: number; // open on the latest this many bars (all of them when not given)
   lines?: LineVisibility;
   levels?: ChartLevel[];
   anchors?: AnchorSpec[]; // optional anchored VWAPs — none unless the user switches one on
@@ -678,9 +680,9 @@ export default function CandlestickChart({
     });
 
     // fit every bar plus the right-hand gap (fitContent() would drop the gap)
-    const sig = `${bars[0].date}|${bars.length}|${bars[bars.length - 1].date}`;
+    const sig = `${bars[0].date}|${bars.length}|${bars[bars.length - 1].date}|${showBars ?? "all"}`;
     const keep = savedView.current && savedView.current.sig === sig ? savedView.current : null;
-    chart.timeScale().setVisibleLogicalRange(keep ? { from: keep.from, to: keep.to } : { from: -0.5, to: bars.length - 1 + RIGHT_GAP_BARS });
+    chart.timeScale().setVisibleLogicalRange(keep ? { from: keep.from, to: keep.to } : { from: Math.max(0, bars.length - (showBars ?? bars.length)) - 0.5, to: bars.length - 1 + RIGHT_GAP_BARS });
     } // end setUpSeries
 
     // Fills whatever size its container is given by CSS (flex-1 in
@@ -733,7 +735,7 @@ export default function CandlestickChart({
 
     return () => {
       const vr = chart?.timeScale().getVisibleLogicalRange();
-      if (vr && bars.length > 0) savedView.current = { sig: `${bars[0].date}|${bars.length}|${bars[bars.length - 1].date}`, from: vr.from, to: vr.to };
+      if (vr && bars.length > 0) savedView.current = { sig: `${bars[0].date}|${bars.length}|${bars[bars.length - 1].date}|${showBars ?? "all"}`, from: vr.from, to: vr.to };
       resizeObserver.disconnect();
       cancelAnimationFrame(zoomRaf);
       container.removeEventListener("wheel", onWheel, { capture: true });
@@ -741,7 +743,7 @@ export default function CandlestickChart({
       chart?.remove();
       setHandle(null);
     };
-  }, [bars, lines, levels, anchorsKey, indKey, avgPrice, tradesKey]);
+  }, [bars, lines, levels, anchorsKey, indKey, avgPrice, tradesKey, showBars]);
 
   // report the right edge of the view as the chart is scrolled or zoomed (settled, not on every frame)
   const viewRef = useRef(onView);

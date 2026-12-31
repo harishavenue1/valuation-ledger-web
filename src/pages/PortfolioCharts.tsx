@@ -71,6 +71,12 @@ function loadLineVisibility(): LineVisibility {
 // has — see CandlestickChart.tsx and api/momentum_screeners.py's
 // chartData module comment — so "default to" is automatic, not a
 // toggle.
+// bars on screen for each range button, per timeframe (as the server counts them)
+const CHART_RANGE_BARS = {
+  d: { "6mo": 126, "1y": 252, "2y": 504, "5y": 1260 },
+  w: { "6mo": 26, "1y": 52, "2y": 104, "5y": 260 },
+  m: { "6mo": 6, "1y": 12, "2y": 24, "5y": 60 },
+};
 const RANGES: { key: "6mo" | "1y" | "2y" | "5y"; label: string }[] = [
   { key: "6mo", label: "6M" },
   { key: "1y", label: "1Y" },
@@ -298,14 +304,15 @@ export default function PortfolioCharts() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [sortedHoldings, currentIndex, source]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const [range, setRange] = useState<"6mo" | "1y" | "2y" | "5y">("5y");
+  // the range buttons set how much is on screen (1Y on opening); five years are always loaded, so scrolling left shows the older bars
+  const [range, setRange] = useState<"6mo" | "1y" | "2y" | "5y">("1y");
   // D / W / M. Signals (RSI>66, QB, SM markers) are weekly-only, as in the Pine
   // script; D and M show candles, volume, the EMA/band lines and the levels.
   const [tf, setTf] = useState<"d" | "w" | "m">("w");
   const sfx = tf === "d" ? "D" : tf === "m" ? "M" : "W";
   function pickTf(next: "d" | "w" | "m") {
     setTf(next);
-    setRange("5y");
+    setRange(next === "m" ? "5y" : "1y"); // one year of monthly bars is only 12 candles
   }
   const [view, setView] = useState<ZoneView | null>(null); // set while the chart is scrolled back from the latest candle
   const zoneTool = useZones(symbol, tf, view);
@@ -395,13 +402,13 @@ export default function PortfolioCharts() {
     setError("");
     prefetchDrawings(symbol); // fetched alongside the chart, not after it
     // a stock seen in the last few minutes (or prefetched as a neighbour in the list) opens at once
-    const hit = chartCache.get(chartKey(symbol, range, tf, inputsSig));
+    const hit = chartCache.get(chartKey(symbol, "5y", tf, inputsSig));
     if (hit) {
       setData(hit.res);
       setLoading(false);
       if (Date.now() - hit.at < 5 * 60_000) return;
     } else setLoading(true);
-    loadChart(symbol, range, tf, sInputs)
+    loadChart(symbol, "5y", tf, sInputs)
       .then((res) => {
         if (!cancelled) setData(res);
       })
@@ -414,24 +421,18 @@ export default function PortfolioCharts() {
     return () => {
       cancelled = true;
     };
-  }, [symbol, range, tf, inputsSig]);
+  }, [symbol, tf, inputsSig]);
 
   // once this chart is up, warm the next and previous stocks in the list so ↑/↓ browsing is instant
   useEffect(() => {
     if (loading || currentIndex < 0) return;
     const near = [1, -1, 2, -2].map((d) => sortedHoldings[currentIndex + d]?.symbol).filter(Boolean) as string[];
-    const t = window.setTimeout(() => near.forEach((sy) => chartCache.has(chartKey(sy, range, tf, inputsSig)) || loadChart(sy, range, tf, sInputs).catch(() => {})), 400);
+    const t = window.setTimeout(() => near.forEach((sy) => chartCache.has(chartKey(sy, "5y", tf, inputsSig)) || loadChart(sy, "5y", tf, sInputs).catch(() => {})), 400);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, symbol, range, tf, currentIndex, inputsSig]);
+  }, [loading, symbol, tf, currentIndex, inputsSig]);
 
   const bars = data?.bars ?? [];
-  // an anchor older than the loaded bars needs more history: widen to 5Y
-  useEffect(() => {
-    if (!bars.length || range === "5y") return;
-    const earliest = anchors.filter((a) => a.enabled && a.date).map((a) => a.date).sort()[0];
-    if (earliest && earliest < bars[0].date) setRange("5y");
-  }, [bars, anchors, range]);
   const last = bars[bars.length - 1];
   const prev = bars[bars.length - 2];
   const weekChangePct = last && prev ? ((last.close - prev.close) / prev.close) * 100 : null;
@@ -826,6 +827,7 @@ export default function PortfolioCharts() {
             <div className="flex-1 min-h-0">
               <CandlestickChart
                 bars={bars}
+                showBars={CHART_RANGE_BARS[tf][range]}
                 lines={lineVisibility}
                 levels={data?.levels}
                 anchors={anchors}
