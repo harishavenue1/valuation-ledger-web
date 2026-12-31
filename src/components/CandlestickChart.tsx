@@ -343,6 +343,7 @@ export default function CandlestickChart({
         handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
       });
       liveChart.current = chart;
+      chart.priceScale("right").applyOptions({ scaleMargins: { top: 0.09, bottom: 0.07 } }); // the library's 20% / 10% squashed the candles next to TradingView
       setUpSeries(chart);
       if (candleRef) setHandle({ chart, series: candleRef, container });
     }
@@ -424,9 +425,8 @@ export default function CandlestickChart({
 
     const fullH = chart.paneSize(0).height; // before any sub-pane exists: the whole plot height
     let subPanes = 0;
+    let hasRsi = false;
 
-    // RSI (the period in the indicator inputs, 14 by default) on the chart's own timeframe, fixed 0-100 with three guides (70 / 50 / 30 by default, all
-    // in the indicator inputs). The line is green at or above the strategy's threshold (66 by default), red at the lower guide or below, grey in between.
     // RSI divergence (rsiDivergence.ts): a dashed line joining the two swings on the price and, when the RSI pane is on, between the two RSI values,
     // with a "Bull div" / "Bear div" marker on the second swing. Bullish green, bearish red.
     const allDivs = findDivergences(bars, tf); // the liquidity-hunt setup is built on these too, so they are found even when the Div markers are off
@@ -487,23 +487,31 @@ export default function CandlestickChart({
       })),
     ].sort((a, b) => (a.time as number) - (b.time as number));
     if (studyMarks.length) createSeriesMarkers(candleSeries, studyMarks);
+    // RSI (length in the indicator inputs) on the chart's own timeframe, drawn like the user's TradingView pane: purple, zoomed to the values on
+    // screen, three solid guides (66 / 55 / 44 by default, in the indicator inputs).
     if (lines.rsi !== false) {
-      const thr = ind.inputs.rsiThr;
-      const pts = bars.filter((b) => b.rsi14 != null).map((b) => ({ time: toUnixSeconds(b.date), value: b.rsi14 as number, color: (b.rsi14 as number) >= thr ? "#3f9a6e" : (b.rsi14 as number) <= ind.inputs.rsiLo ? "#c25560" : "#8f9bb3" }));
+      const pts = bars.filter((b) => b.rsi14 != null).map((b) => ({ time: toUnixSeconds(b.date), value: b.rsi14 as number }));
+      const guides = [ind.inputs.rsiUp, ind.inputs.rsiMid, ind.inputs.rsiLo];
       if (pts.length) {
         const rsiS = chart.addSeries(LineSeries, {
-          color: "#8f9bb3", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false,
-          priceFormat: { type: "price", precision: 1, minMove: 0.1 },
-          autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
+          color: "#7e57c2", lineWidth: 1, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false,
+          priceFormat: { type: "price", precision: 2, minMove: 0.01 },
+          // zooms to the values on screen like TradingView, always keeping the guides in view
+          autoscaleInfoProvider: (original: () => any) => {
+            const r = original();
+            if (!r) return r;
+            return { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, ...guides), maxValue: Math.max(r.priceRange.maxValue, ...guides) } };
+          },
         }, 1 + subPanes);
         rsiS.setData(pts);
         for (const d of divs) {
           const dl = chart.addSeries(LineSeries, { color: DIV_COL[d.type], lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null }, 1 + subPanes);
           dl.setData([{ time: toUnixSeconds(d.from.date), value: d.from.rsi }, { time: toUnixSeconds(d.to.date), value: d.to.rsi }]);
         }
-        for (const price of [ind.inputs.rsiUp, ind.inputs.rsiMid, ind.inputs.rsiLo]) rsiS.createPriceLine({ price, color: "rgba(120, 123, 134, 0.45)", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
-        rsiS.priceScale().applyOptions({ mode: PriceScaleMode.Normal, scaleMargins: { top: 0.1, bottom: 0.1 } });
+        guides.forEach((price, i) => rsiS.createPriceLine({ price, color: i === 0 ? "rgba(178, 181, 190, 0.55)" : "rgba(120, 123, 134, 0.45)", lineWidth: 1, lineStyle: 0, axisLabelVisible: false, title: "" }));
+        rsiS.priceScale().applyOptions({ mode: lines.logScale ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal, scaleMargins: { top: 0.08, bottom: 0.08 } });
         subPanes++;
+        hasRsi = true;
       }
     }
 
@@ -527,8 +535,9 @@ export default function CandlestickChart({
       // every sub-pane the same modest height, the price pane keeps the rest
       const sub = Math.max(subPanes > 2 ? 64 : 72, Math.min(130, Math.round(fullH * (subPanes === 1 ? 0.22 : subPanes === 2 ? 0.17 : 0.13))));
       const ps = chart.panes();
-      for (let i = 1; i <= subPanes; i++) ps[i]?.setHeight(sub);
-      ps[0]?.setHeight(Math.max(120, fullH - sub * subPanes));
+      const rsiH = hasRsi ? Math.max(90, Math.min(220, Math.round(fullH * (subPanes === 1 ? 0.25 : 0.2)))) : 0;
+      for (let i = 1; i <= subPanes; i++) ps[i]?.setHeight(hasRsi && i === 1 ? rsiH : sub);
+      ps[0]?.setHeight(Math.max(120, fullH - sub * (subPanes - (hasRsi ? 1 : 0)) - rsiH));
     }
 
     // Volume as a low-profile histogram in the bottom ~20% of the pane,
@@ -537,7 +546,7 @@ export default function CandlestickChart({
     // only, no volume plot) — kept anyway as a cheap, standard addition.
     if (lines.volume) {
       const volumeSeries = chart.addSeries(HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "vol", lastValueVisible: false, priceLineVisible: false });
-      chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+      chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.75, bottom: 0 } });
       volumeSeries.setData(bars.map((b) => ({ time: toUnixSeconds(b.date), value: b.volume ?? 0, color: b.close >= b.open ? VOL_UP : VOL_DOWN })));
     }
 

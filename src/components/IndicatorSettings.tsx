@@ -140,10 +140,10 @@ export default function IndicatorSettings({
               </Group>
               <Group title="RSI (pane, divergence and the RSI>66 signal)">
                 <NumRow label="RSI length (periods)" v={I.rsiLen} set={(n) => inp("rsiLen", n)} />
-                <NumRow label="Green at or above (also the strategy's RSI threshold)" v={I.rsiThr} set={(n) => inp("rsiThr", n)} />
+                <NumRow label="Strategy RSI threshold (buy signal)" v={I.rsiThr} set={(n) => inp("rsiThr", n)} />
                 <NumRow label="Upper guide" v={I.rsiUp} set={(n) => inp("rsiUp", n)} />
                 <NumRow label="Middle guide" v={I.rsiMid} set={(n) => inp("rsiMid", n)} />
-                <NumRow label="Lower guide (red at or below)" v={I.rsiLo} set={(n) => inp("rsiLo", n)} />
+                <NumRow label="Lower guide" v={I.rsiLo} set={(n) => inp("rsiLo", n)} />
               </Group>
               <Group title="Relative Strength vs Nifty 500 (two panes)">
                 <NumRow label="RS period 1 (bars)" v={I.rsA} set={(n) => inp("rsA", n)} />

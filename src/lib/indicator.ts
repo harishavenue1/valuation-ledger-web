@@ -13,7 +13,7 @@ export interface IndInputs {
   rsiThr: number;
   extPct: number; // slow-EMA extension threshold, %
   rsiLow: number; // the RSI pane's lower dashed level
-  rsiUp: number; // the RSI pane's guides and colours: upper level (dashed), middle (dashed), lower (dashed, red at or below)
+  rsiUp: number; // the RSI pane's three guide lines (the levels of the user's TradingView pane)
   rsiMid: number;
   rsiLo: number;
   sm1: number; sm2: number; smSma: number; smMult: number; // SmartMoney
@@ -25,7 +25,7 @@ export interface IndInputs {
 export const DEFAULT_INPUTS: IndInputs = {
   bbLen: 55, bbSd: 3.7, trailLen: 34,
   d1: 21, d2: 51, d3: 222, w1: 12, w2: 21, w3: 33, m1: 12, m2: 24, m3: 36,
-  rsiLen: 14, rsiThr: 66, extPct: 50, rsiLow: 42.5, rsiUp: 70, rsiMid: 50, rsiLo: 30,
+  rsiLen: 14, rsiThr: 66, extPct: 50, rsiLow: 42.5, rsiUp: 66, rsiMid: 55, rsiLo: 44,
   sm1: 10, sm2: 20, smSma: 40, smMult: 0.618, smAny: false,
   rsA: 16, rsB: 52,
 };
@@ -102,7 +102,10 @@ export function loadInd(): IndSettings {
     if (!raw) return DEFAULT_IND;
     const style: any = { ...DEFAULT_STYLE, ...(raw.style ?? {}) };
     for (const k of ["qbBuy", "mltisBuy", "qbSell", "mltisSell", "smEntry", "smSell", "smClose", "ext"] as const) style[k] = { ...DEFAULT_STYLE[k], ...(raw.style?.[k] ?? {}) };
-    return { inputs: { ...DEFAULT_INPUTS, ...(raw.inputs ?? {}) }, style, vis: { ...DEFAULT_IND.vis, ...(raw.vis ?? {}) }, hidden: !!raw.hidden };
+    // 70 / 50 / 30 were this app's first guesses, saved by anyone who applied the settings: move those to the TradingView levels
+    const saved = { ...(raw.inputs ?? {}) };
+    if (saved.rsiUp === 70 && saved.rsiMid === 50 && saved.rsiLo === 30) { delete saved.rsiUp; delete saved.rsiMid; delete saved.rsiLo; }
+    return { inputs: { ...DEFAULT_INPUTS, ...saved }, style, vis: { ...DEFAULT_IND.vis, ...(raw.vis ?? {}) }, hidden: !!raw.hidden };
   } catch {
     return DEFAULT_IND;
   }

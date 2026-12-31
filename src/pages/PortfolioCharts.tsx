@@ -776,7 +776,7 @@ export default function PortfolioCharts() {
             </span>
             {lineVisibility.rsi !== false && (
               <span>
-                <span className="inline-block w-2 h-2 rounded-full bg-slate-400 mr-1" />
+                <span className="inline-block w-2 h-2 rounded-full mr-1" style={{ background: "#7e57c2" }} />
                 RSI {ind.inputs.rsiLen} {fmtNum(last.rsi14, 1)}
               </span>
             )}
@@ -868,7 +868,7 @@ export default function PortfolioCharts() {
                   <b>QB Upper/QB Trail</b> are quantBollinger's 55W-SMA+3.7σ band and 34W EMA trail — 🔼 lime "QB" marker on a weekly close breaking
                   above the band, 🔽 red "QB" on a weekly close breaking below the trail. <b>SM Entry/SM Sell/SM Close</b> are SmartMoney (Vivek
                   Equity Tool) — an EMA(10)/EMA(20) vs SMA(40) trend inside a Wilder-ATR(40)×0.618 neutral channel, driving a state machine carried
-                  bar-to-bar. The <b>RSI pane</b> under the price is RSI({ind.inputs.rsiLen}) on the chart's own timeframe with {ind.inputs.rsiUp} / {ind.inputs.rsiMid} / {ind.inputs.rsiLo} guides, green at or above {ind.inputs.rsiThr} (the strategy's RSI&gt;{ind.inputs.rsiThr} threshold) and red at {ind.inputs.rsiLo} or below (length, threshold and guides: Indicators → Inputs); the RSI button hides it. <b>Div</b> marks regular RSI divergences (a swing high/low in price that RSI does not confirm). <b>Liq</b> is the liquidity-hunt setup from the Learning Charts video: a level price rejected at least twice is broken (stops taken), an RSI divergence forms beyond it (amber "Liq hunt"), and the swing between the divergence's two points then breaks ("Liq long" / "Liq short", with ✓1R / ✓2R / ✗ for what followed, measured from the entry close, stop first when one bar touches both). The video reads it on 1h with 5/15-minute divergences; here everything is read on the chart's own timeframe. Fetched fresh from Yahoo Finance on each visit — not cached.
+                  bar-to-bar. The <b>RSI pane</b> under the price is RSI({ind.inputs.rsiLen}) on the chart's own timeframe with {ind.inputs.rsiUp} / {ind.inputs.rsiMid} / {ind.inputs.rsiLo} guides, zoomed to the values on screen as on TradingView (length, guides and the strategy's RSI&gt;{ind.inputs.rsiThr} threshold: Indicators → Inputs); the RSI button hides it. <b>Div</b> marks regular RSI divergences (a swing high/low in price that RSI does not confirm). <b>Liq</b> is the liquidity-hunt setup from the Learning Charts video: a level price rejected at least twice is broken (stops taken), an RSI divergence forms beyond it (amber "Liq hunt"), and the swing between the divergence's two points then breaks ("Liq long" / "Liq short", with ✓1R / ✓2R / ✗ for what followed, measured from the entry close, stop first when one bar touches both). The video reads it on 1h with 5/15-minute divergences; here everything is read on the chart's own timeframe. Fetched fresh from Yahoo Finance on each visit — not cached.
                 </div>
               )}
             </div>
